@@ -1,0 +1,106 @@
+import java.text.NumberFormat;
+import java.util.*;
+
+/**
+ * Model data barang lelang (dipakai Server, Admin, dan Bidder). Format serialize (dipisah ';'):
+ * id;nama;kategori;kondisi;hargaSaatIni;penawarTertinggi;status;sisaDetik;jumlahBid;hargaAwal;kelipatan;bidMinimalBerikutnya;statusReserve;deskripsi;versi
+ */
+public class ItemInfo {
+    public String id = "",
+            name = "",
+            category = "",
+            condition = "",
+            leader = "",
+            status = "",
+            reserveState = "NONE",
+            description = "";
+    public static final long MAX_MONEY = 999_999_999_999L;
+    public long price, startPrice, increment, nextMin, version;
+    public int remaining, bidCount;
+
+    public static ItemInfo parse(String s) {
+        String[] f = s.split(";", -1);
+        ItemInfo i = new ItemInfo();
+        i.id = f[0];
+        i.name = f[1];
+        i.category = f[2];
+        i.condition = f[3];
+        i.price = Long.parseLong(f[4]);
+        i.leader = f[5];
+        i.status = f[6];
+        i.remaining = Integer.parseInt(f[7]);
+        i.bidCount = Integer.parseInt(f[8]);
+        i.startPrice = Long.parseLong(f[9]);
+        i.increment = Long.parseLong(f[10]);
+        i.nextMin = Long.parseLong(f[11]);
+        i.reserveState = f[12];
+        i.description = f[13];
+        i.version = Long.parseLong(f[14]);
+        return i;
+    }
+
+    public static List<ItemInfo> parseCatalog(String msg) {
+        List<ItemInfo> list = new ArrayList<>();
+        String raw = msg.substring(msg.indexOf('|') + 1);
+        for (String e : raw.split("#")) {
+            if (e.isEmpty()) continue;
+            try {
+                list.add(parse(e));
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return list;
+    }
+
+    /**
+     * Riwayat bid: "waktu~penawar~nominal#waktu~penawar~nominal" -> list [waktu, penawar,
+     * nominal(rupiah)]
+     */
+    public static List<String[]> parseHistory(String raw) {
+        List<String[]> list = new ArrayList<>();
+        for (String e : raw.split("#")) {
+            String[] f = e.split("~", -1);
+            if (f.length >= 3) {
+                list.add(new String[] {f[0], f[1], rupiah(Long.parseLong(f[2]))});
+            }
+        }
+        return list;
+    }
+
+    public boolean isLive() {
+        return "LIVE".equals(status);
+    }
+
+    // ---------- Helper statis ----------
+    public static String rupiah(long v) {
+        NumberFormat nf = NumberFormat.getNumberInstance(Locale.forLanguageTag("id-ID"));
+        nf.setMaximumFractionDigits(0);
+        return "Rp " + nf.format(v);
+    }
+
+    /** Rupiah utuh, opsional awalan Rp dan pemisah ribuan Indonesia. */
+    public static long parseMoney(String s) {
+        if (s.length() > 32) throw new NumberFormatException("Nominal terlalu panjang");
+        String text = s.trim().replaceFirst("(?i)^Rp\\s*", "");
+        if (!text.matches("[0-9]+|[1-9][0-9]{0,2}(?:\\.[0-9]{3})+"))
+            throw new NumberFormatException("Gunakan rupiah utuh, contoh 1.500.000");
+        String digits = text.replace(".", "");
+        if (digits.isEmpty() || digits.length() > 12)
+            throw new NumberFormatException("nominal tidak valid");
+        return Long.parseLong(digits);
+    }
+
+    /** Buang karakter pemisah protokol agar pesan tidak rusak. */
+    public static String clean(String s) {
+        return s == null ? "" : s.replaceAll("[|;#~\\p{Cntrl}]", " ").trim();
+    }
+
+    public static String esc(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /** Teks HTML dengan lebar tetap agar otomatis wrap di JLabel. */
+    public static String html(String text, int widthPx) {
+        return "<html><div style='width:" + widthPx + "px'>" + esc(text) + "</div></html>";
+    }
+}
