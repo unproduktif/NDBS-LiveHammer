@@ -11,8 +11,8 @@ import javax.crypto.spec.PBEKeySpec;
 final class AuctionStore implements AutoCloseable {
     private final Connection db;
     private static final String SELECT =
-            "SELECT a.*,u.name AS leader FROM auction_items a LEFT JOIN users u ON u.id=a.leader_id"
-                + " ";
+            "SELECT a.*,u.name AS leader,u.display_name FROM auction_items a LEFT JOIN users u ON"
+                + " u.id=a.leader_id ";
     private static final DateTimeFormatter CLOCK =
             DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
 
@@ -24,7 +24,7 @@ final class AuctionStore implements AutoCloseable {
             s.execute("PRAGMA busy_timeout=5000");
             s.execute(
                     "CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT NOT NULL"
-                        + " UNIQUE COLLATE NOCASE,salt BLOB NOT NULL,secret BLOB NOT NULL)");
+                            + " UNIQUE COLLATE NOCASE,salt BLOB NOT NULL,secret BLOB NOT NULL)");
             s.execute(
                     """
                     CREATE TABLE IF NOT EXISTS auction_items(
@@ -35,10 +35,10 @@ final class AuctionStore implements AutoCloseable {
                     """);
             s.execute(
                     "CREATE TABLE IF NOT EXISTS item_images(item_id TEXT PRIMARY KEY REFERENCES"
-                        + " auction_items(id),photo TEXT NOT NULL)");
+                            + " auction_items(id),photo TEXT NOT NULL)");
             s.execute(
                     "CREATE TABLE IF NOT EXISTS add_requests(request_id TEXT PRIMARY KEY,item_id"
-                        + " TEXT NOT NULL REFERENCES auction_items(id))");
+                            + " TEXT NOT NULL REFERENCES auction_items(id))");
             s.execute(
                     """
                     CREATE TABLE IF NOT EXISTS bids(item_id TEXT REFERENCES auction_items(id),seq INTEGER NOT NULL,
@@ -47,50 +47,17 @@ final class AuctionStore implements AutoCloseable {
             s.execute("CREATE INDEX IF NOT EXISTS bids_user_item ON bids(user_id,item_id)");
             s.execute("CREATE INDEX IF NOT EXISTS items_live ON auction_items(status,deadline)");
         }
-        if (items(false).isEmpty())
+        // Tambah satu kolom; ID, salt, hash dan relasi bid milik akun lama tetap sama.
+        if (scalar("SELECT name FROM pragma_table_info('users') WHERE name='display_name'")
+                .isEmpty()) {
             transaction(
                     () -> {
-                        add(
-                                "Keychron Q1 Pro Mechanical Keyboard",
-                                "Elektronik",
-                                "Baru (Segel)",
-                                "Keyboard mekanikal 75%, Bluetooth dan kabel.",
-                                1500000,
-                                50000,
-                                1800000,
-                                45,
-                                "");
-                        add(
-                                "Sony WH-1000XM5 Wireless Headphones",
-                                "Elektronik",
-                                "Bekas - Seperti Baru",
-                                "Headphone noise cancelling, baterai 30 jam.",
-                                2800000,
-                                100000,
-                                3200000,
-                                60,
-                                "");
-                        add(
-                                "ASUS ROG Gaming Monitor 27\" 165Hz",
-                                "Elektronik",
-                                "Baru (Segel)",
-                                "Monitor QHD tanpa harga cadangan.",
-                                3200000,
-                                100000,
-                                0,
-                                60,
-                                "");
-                        add(
-                                "Kamera Analog Canon AE-1 Program (1981)",
-                                "Koleksi",
-                                "Bekas - Berfungsi",
-                                "Kamera film SLR dengan lensa 50 mm.",
-                                1200000,
-                                50000,
-                                1500000,
-                                60,
-                                "");
+                        update(
+                                "ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT"
+                                    + " ''");
+                        update("UPDATE users SET display_name=name");
                     });
+        }
     }
 
     interface Change {
@@ -185,31 +152,47 @@ final class AuctionStore implements AutoCloseable {
         update("INSERT INTO add_requests VALUES(?,?)", request, id);
     }
 
-    record Account(long id, String name) {}
+    record Account(long id, String name, String display) {
+        String label() {
+            return ItemInfo.person(name, display);
+        }
+    }
 
-    Account login(String name, String password) throws SQLException {
-        if (password.length() < 6 || password.length() > 128)
-            throw new IllegalArgumentException("Password peserta harus 6–128 karakter.");
+    record Credentials(Account account, byte[] salt, byte[] secret) {
+        boolean matches(String password) {
+            return MessageDigest.isEqual(hash(password, salt), secret);
+        }
+    }
+
+    Credentials credentials(String name) throws SQLException {
         try (PreparedStatement p = prepare("SELECT * FROM users WHERE name=?", name);
                 ResultSet r = p.executeQuery()) {
             if (r.next()) {
-                if (!MessageDigest.isEqual(
-                        hash(password, r.getBytes("salt")), r.getBytes("secret")))
-                    throw new IllegalArgumentException("Password peserta salah.");
-                return new Account(r.getLong("id"), r.getString("name"));
+                Account account =
+                        new Account(
+                                r.getLong("id"), r.getString("name"), r.getString("display_name"));
+                return new Credentials(account, r.getBytes("salt"), r.getBytes("secret"));
             }
+            return null;
         }
-        byte[] salt = new byte[16];
-        new SecureRandom().nextBytes(salt);
-        update(
-                "INSERT INTO users(name,salt,secret) VALUES(?,?,?)",
-                name,
-                salt,
-                hash(password, salt));
-        return new Account(Long.parseLong(scalar("SELECT id FROM users WHERE name=?", name)), name);
     }
 
-    private static byte[] hash(String pass, byte[] salt) {
+    void register(String name, String display, byte[] salt, byte[] secret) throws SQLException {
+        try (PreparedStatement p =
+                prepare(
+                        "INSERT INTO users(name,display_name,salt,secret) VALUES(?,?,?,?) ON"
+                            + " CONFLICT(name) DO NOTHING",
+                        name,
+                        display,
+                        salt,
+                        secret)) {
+            if (p.executeUpdate() != 1)
+                throw new IllegalArgumentException(
+                        "Nama akun sudah digunakan. Pilih nama lain atau masuk.");
+        }
+    }
+
+    static byte[] hash(String pass, byte[] salt) {
         PBEKeySpec spec = new PBEKeySpec(pass.toCharArray(), salt, 210000, 256);
         try {
             return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
@@ -267,17 +250,27 @@ final class AuctionStore implements AutoCloseable {
                 });
     }
 
-    String history(String id) throws SQLException {
-        StringJoiner lines = new StringJoiner("#");
+    String history(String id, long before) throws SQLException {
+        Deque<String> lines = new ArrayDeque<>();
+        int first = 0;
         try (PreparedStatement p =
                         prepare(
-                                "SELECT stamp,name,amount FROM bids JOIN users ON"
-                                    + " users.id=bids.user_id WHERE item_id=? ORDER BY seq",
-                                id);
+                                "SELECT seq,stamp,name,display_name,amount FROM bids JOIN users ON"
+                                    + " users.id=bids.user_id WHERE item_id=? AND seq<? ORDER BY"
+                                    + " seq DESC LIMIT 50",
+                                id,
+                                before);
                 ResultSet r = p.executeQuery()) {
-            while (r.next()) lines.add(entry(r.getLong(1), r.getString(2), r.getLong(3)));
+            while (r.next()) {
+                first = r.getInt("seq");
+                lines.addFirst(
+                        entry(
+                                r.getLong("stamp"),
+                                ItemInfo.person(r.getString("name"), r.getString("display_name")),
+                                r.getLong("amount")));
+            }
         }
-        return lines.toString();
+        return first + "|" + String.join("#", lines);
     }
 
     String photo(String id) throws SQLException {
@@ -287,7 +280,7 @@ final class AuctionStore implements AutoCloseable {
     String mine(long user) throws SQLException {
         return scalar(
                 "SELECT coalesce(group_concat(item_id,','),'') FROM (SELECT DISTINCT item_id FROM"
-                    + " bids WHERE user_id=?)",
+                        + " bids WHERE user_id=?)",
                 user);
     }
 

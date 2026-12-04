@@ -42,6 +42,9 @@ public final class AdminAuctionGUI extends AuctionWindow {
 
     public AdminAuctionGUI(String host, String pass) {
         super(host, "ADMIN-PELELANG", pass, true);
+        LiveHammerStyle.primary(start);
+        LiveHammerStyle.primary(add);
+        close.setForeground(LiveHammerStyle.RED);
         actions.add(start);
         actions.add(close);
         actions.add(button("Ekspor CSV", this::export));
@@ -83,7 +86,9 @@ public final class AdminAuctionGUI extends AuctionWindow {
         g.gridx = 0;
         g.anchor = GridBagConstraints.WEST;
         g.insets = new Insets(4, 2, 4, 8);
-        form.add(new JLabel(label), g);
+        JLabel caption = new JLabel(label);
+        caption.setLabelFor(c);
+        form.add(caption, g);
         g.gridx = 1;
         g.weightx = 1;
         g.fill = GridBagConstraints.HORIZONTAL;
@@ -246,7 +251,7 @@ public final class AdminAuctionGUI extends AuctionWindow {
                                     csv(i.status),
                                     "" + i.price,
                                     "" + i.bidCount,
-                                    csv("SOLD".equals(i.status) ? i.leader : "")))
+                                    csv("SOLD".equals(i.status) ? i.leaderLabel : "")))
                     .append("\r\n");
         return data.toString();
     }
@@ -256,8 +261,15 @@ public final class AdminAuctionGUI extends AuctionWindow {
             note("Tunggu sinkronisasi sebelum ekspor.");
             return;
         }
-        JFileChooser fc = new JFileChooser();
-        fc.setSelectedFile(new File("hasil-lelang.csv"));
+        Path dir = Path.of("exports").toAbsolutePath().normalize();
+        try {
+            Files.createDirectories(dir);
+        } catch (IOException e) {
+            note("Folder ekspor tidak dapat dibuat: " + e.getMessage());
+            return;
+        }
+        JFileChooser fc = new JFileChooser(dir.toFile());
+        fc.setSelectedFile(dir.resolve("hasil-lelang.csv").toFile());
         if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
         Path dest = fc.getSelectedFile().toPath();
         if (Files.exists(dest)
@@ -286,10 +298,6 @@ public final class AdminAuctionGUI extends AuctionWindow {
     }
 
     public static void main(String[] args) {
-        launch(
-                host -> {
-                    String pass = password("Password admin");
-                    if (pass != null) new AdminAuctionGUI(host, pass).open();
-                });
+        launch(() -> new AdminAuctionGUI("127.0.0.1", null));
     }
 }

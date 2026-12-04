@@ -100,45 +100,29 @@ public final class ImageUtil {
         }
     }
 
-    /**
-     * Gambar pengganti otomatis (gradien + inisial + kategori) bila admin tidak mengunggah foto.
-     */
+    /** Ilustrasi papan penawar untuk barang tanpa foto; tetap terbaca saat dipotong ke tengah. */
     public static BufferedImage placeholder(String name, String category, int w, int h) {
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         hints(g);
-        float hue = ((name.hashCode() & 0x7fffffff) % 360) / 360f;
-        Color c1 = Color.getHSBColor(hue, 0.55f, 0.60f);
-        Color c2 = Color.getHSBColor((hue + 0.08f) % 1f, 0.70f, 0.22f);
-        g.setPaint(new GradientPaint(0, 0, c1, w, h, c2));
+        g.setColor(LiveHammerStyle.INK);
         g.fillRect(0, 0, w, h);
-
-        g.setColor(new Color(255, 255, 255, 22));
-        g.fillOval(-w / 6, -h / 3, w / 2, w / 2);
-        g.fillOval(w * 2 / 3, h / 2, w / 2, w / 2);
-
-        int d = Math.min(w, h) / 2;
-        int cx = (w - d) / 2, cy = (h - d) / 2 - h / 12;
-        g.setColor(new Color(255, 255, 255, 40));
-        g.fillOval(cx, cy, d, d);
-        g.setColor(new Color(255, 255, 255, 200));
-        g.setStroke(new BasicStroke(3f));
-        g.drawOval(cx, cy, d, d);
-
-        String ini = initials(name);
-        g.setFont(new Font("Segoe UI", Font.BOLD, d / 2));
-        FontMetrics fm = g.getFontMetrics();
-        g.setColor(Color.WHITE);
-        g.drawString(
-                ini,
-                cx + (d - fm.stringWidth(ini)) / 2,
-                cy + (d - fm.getHeight()) / 2 + fm.getAscent());
-
-        String cat = category == null ? "" : category.toUpperCase();
-        g.setFont(new Font("Segoe UI", Font.BOLD, Math.max(11, h / 22)));
-        fm = g.getFontMetrics();
-        g.setColor(new Color(255, 255, 255, 190));
-        g.drawString(cat, (w - fm.stringWidth(cat)) / 2, h - h / 12);
+        int d = Math.min(w, h) / 2, x = w * 3 / 4, y = h / 2;
+        g.setColor(new Color(0x49677F));
+        g.drawOval(x - d, y - d, 2 * d, 2 * d);
+        g.setFont(new Font("Segoe UI", Font.BOLD, Math.max(12, h / 12)));
+        g.setColor(LiveHammerStyle.PAPER);
+        g.drawString(category == null ? "" : category, w / 16, y);
+        g.setFont(g.getFont().deriveFont(Font.PLAIN, Math.max(11, h / 17f)));
+        g.drawString("Foto belum tersedia", w / 16, y + h / 10);
+        g.rotate(-0.18, x, y);
+        g.setColor(LiveHammerStyle.PAPER);
+        g.fillRoundRect(x - d / 15, y, d / 7, d, d / 12, d / 12);
+        g.fillRoundRect(x - d / 2, y - d / 3, d, 2 * d / 3, d / 4, d / 4);
+        g.setColor(LiveHammerStyle.BLUE);
+        g.setFont(new Font("Segoe UI", Font.BOLD, d / 3));
+        String letters = initials(name);
+        g.drawString(letters, x - g.getFontMetrics().stringWidth(letters) / 2, y + d / 9);
         g.dispose();
         return img;
     }

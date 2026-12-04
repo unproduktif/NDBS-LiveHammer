@@ -6,12 +6,13 @@ import javax.swing.*;
 public final class BidderAuctionGUI extends AuctionWindow {
     private final JButton[] quick = new JButton[3];
     private final JTextField amount = new JTextField(13);
-    private final JButton submit = button("Ajukan bid", this::submitCustom);
+    private final JButton submit = button("Ajukan penawaran", this::submitCustom);
     private final Map<String, String> drafts = new HashMap<>();
     private static final int[] STEPS = {0, 1, 5};
 
     public BidderAuctionGUI(String host, String name, String pass) {
         super(host, name, pass, false);
+        LiveHammerStyle.primary(submit);
         actions.setLayout(new GridLayout(2, 1, 0, 4));
         JPanel shortcuts = new JPanel(new GridLayout(1, 3, 4, 0));
         for (int n = 0; n < quick.length; n++) {
@@ -53,6 +54,11 @@ public final class BidderAuctionGUI extends AuctionWindow {
         amount.setText(drafts.getOrDefault(next, ""));
     }
 
+    void resetUser() {
+        drafts.clear();
+        amount.setText("");
+    }
+
     void refreshActions() {
         ItemInfo i = current();
         boolean can =
@@ -73,15 +79,6 @@ public final class BidderAuctionGUI extends AuctionWindow {
     }
 
     public static void main(String[] args) {
-        launch(
-                host -> {
-                    String name =
-                            JOptionPane.showInputDialog(
-                                    "Nama akun peserta (nama baru didaftarkan saat login"
-                                        + " pertama):");
-                    if (name == null || name.isBlank()) return;
-                    String pass = password("Password peserta (minimal 6 karakter)");
-                    if (pass != null) new BidderAuctionGUI(host, name.trim(), pass).open();
-                });
+        launch(() -> new BidderAuctionGUI("127.0.0.1", "", null));
     }
 }

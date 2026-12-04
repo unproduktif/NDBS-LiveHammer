@@ -1,76 +1,88 @@
-# NDBS LiveHammer — Aplikasi Lelang Daring Real-Time
+# NDBS LiveHammer
 
-Aplikasi desktop Java Swing dengan satu server lelang. Admin bisa membuka beberapa barang sekaligus; satu peserta dapat menawar di semuanya dengan satu akun. Harga, waktu, dan hasil akhir ditentukan server. Klien hanya memerlukan aplikasi dan koneksi ke server; **database hanya ada di laptop server**.
+Aplikasi lelang desktop Java Swing. Jalankan **satu server**, satu jendela pelelang, dan satu atau lebih jendela penawar. Database hanya berada di server. Setiap barang mempunyai harga, pemimpin, riwayat, dan batas waktu sendiri.
 
-## Menjalankan di Windows
+## Menjalankan di VS Code (Windows)
 
-Pasang **JDK 17 atau lebih baru**. `java -version` dan `javac -version` harus bisa dijalankan. Buka PowerShell di folder yang berisi `livehammer.ps1`. Gunakan versi aplikasi yang sama pada semua perangkat.
+1. Pasang **JDK 17 atau lebih baru** dan ekstensi **Extension Pack for Java**. Di VS Code pilih **File → Open Folder** dan buka folder proyek yang memuat `src`, `lib`, dan `README.md` ini.
+2. Buka **Run and Debug** (`Ctrl+Shift+D`). Pilih **LiveHammer: Server**, lalu klik ▶. Pada **Terminal**, ketik password admin untuk sesi server itu, lalu tekan Enter. Karakter password tidak ditampilkan. Tunggu tulisan `LiveHammer | TCP 7777 ... | UDP 9999 ...`. Biarkan server berjalan.
+3. Pada daftar yang sama pilih **LiveHammer: Admin**, klik ▶. Biarkan alamat `127.0.0.1` untuk satu laptop. Masukkan password dari langkah 2. Katalog baru masih kosong. Buka tab **+ Tambah barang**, isi formulir, lalu klik **Tambah ke katalog**. Pilih barang berstatus **Belum dibuka** dan klik **Buka lelang**.
+4. Pilih **LiveHammer: Bidder**, klik ▶. Peserta baru memilih **Daftar peserta**, mengisi nama akun unik, nama tampilan, dan password. Setelah berhasil, masuk dengan akun tersebut. **Akun dari versi sebelumnya langsung memilih Masuk.**
+5. Pilih barang berstatus **Berlangsung** dan klik nominal atau isi nominal sendiri. Untuk demo multi-barang, buka dua barang dari admin dan tawar pada keduanya. Untuk peserta tambahan, jalankan `BidderAuctionGUI` di terminal atau laptop lain.
+
+Tidak memerlukan `.ps1`, Maven, atau instalasi SQLite terpisah. Driver JDBC sudah tersedia di `lib/`.
+
+### Alternatif: Command Prompt
+
+Buka **Command Prompt (`cmd`)** di folder proyek. Kompilasi satu kali dan ulangi jika source berubah:
+
+```bat
+javac --release 17 -encoding UTF-8 -d build src\*.java
+```
+
+Di tiga terminal terpisah, selalu mulai dari folder proyek:
 
 | Terminal | Perintah |
 |---|---|
-| 1 — server, biarkan berjalan | `powershell -ExecutionPolicy Bypass -File .\livehammer.ps1 server` |
-| 2 — admin | `powershell -ExecutionPolicy Bypass -File .\livehammer.ps1 admin` |
-| 3 — bidder | `powershell -ExecutionPolicy Bypass -File .\livehammer.ps1 bidder` |
-| 4 — bidder kedua | Jalankan perintah `bidder` lagi, dengan nama akun berbeda. |
+| 1 — server | `java --enable-native-access=ALL-UNNAMED -cp "build;lib/*" LiveHammerServer` |
+| 2 — admin | `java -cp build AdminAuctionGUI` |
+| 3 — bidder | `java -cp build BidderAuctionGUI` |
 
-- Skrip mengompilasi source secara otomatis. Untuk kompilasi saja gunakan mode `build`. Server dan mode `qa` membutuhkan driver `lib/sqlite-jdbc-3.50.3.0.jar`; bila belum ada, skrip mengunduhnya dari Maven Central dan memverifikasi SHA-256. Klien tidak memerlukan driver maupun akses internet untuk lelang LAN.
-- Server meminta password admin saat mulai jika `LIVEHAMMER_ADMIN_PASSWORD` belum diatur. Masukkan password yang sama pada GUI admin. Akun bidder dibuat pada login pertama; gunakan nama dan password yang sama (minimal 6 karakter) pada login berikutnya. Satu akun hanya boleh aktif pada satu koneksi.
-- Pada satu laptop gunakan `127.0.0.1`. Pada beberapa laptop, hubungkan ke LAN/Wi-Fi yang sama. Jalankan `ipconfig` di server dan masukkan **alamat IPv4 server** pada dialog admin/bidder. Jangan gunakan `127.0.0.1` pada laptop lain.
-- Izinkan koneksi masuk **TCP 7777** ke server pada profil jaringan privat. Server mengirim UDP dari **port 9999** ke port dinamis yang didaftarkan setiap klien. Izinkan aplikasi Java menerima UDP pada laptop klien. Jika TCP lancar tetapi UDP terhalang firewall/NAT, klien memperkirakan hitung mundur dari pembaruan TCP; hasil resmi tetap datang melalui TCP.
-- Default database: `livehammer.db` di folder skrip. Empat barang contoh diisi ketika katalog masih kosong. Untuk database demo terpisah: `powershell -ExecutionPolicy Bypass -File .\livehammer.ps1 server -Database .\demo.db`. Simpan di disk lokal server, bukan folder berbagi antarklien. Hentikan server dengan `Ctrl+C`; menjalankannya lagi memakai database yang sama akan memulihkan hasil serta memproses lelang yang habis saat server mati.
+Jika server berjalan tanpa terminal interaktif, sediakan variabel lingkungan `LIVEHAMMER_ADMIN_PASSWORD` sebelum menjalankan Java. Untuk mengakhiri server di terminal, tekan `Ctrl+C`.
 
-### Mencoba alur lelang
+### Berbeda perangkat
 
-1. Admin: pilih barang A, klik **Buka lelang**. Ulangi untuk B tanpa menutup A. Untuk barang baru, isi tab **+ Tambah barang**; foto boleh dari file atau URL langsung HTTP(S). Batas: 8 MiB, 16 megapiksel sebelum diperkecil.
-2. Bidder: pilih A dan klik nominal minimum, lalu pilih B dan tawar lagi. Pilihan katalog menentukan sasaran setiap tombol bid. Filter **Lelang Saya** menampilkan barang yang pernah ditawar dan posisi peserta.
-3. Bid sah pada 10 detik terakhir menambah 10 detik **hanya untuk barang tersebut**. Saat waktu habis atau admin mengetuk palu, barang `SOLD` hanya jika ada bid dan harga cadangan tercapai (atau tidak ditetapkan). Tanpa bid, hasilnya `UNSOLD`.
-4. Admin: klik **Ekspor CSV** untuk mengunduh seluruh katalog pada saat ekspor. Kolom pemenang hanya diisi untuk barang `SOLD`.
+Sambungkan laptop ke jaringan yang sama. Gunakan **IPv4 laptop server** dari `ipconfig` di form klien, bukan `127.0.0.1`. Gunakan versi program yang sama. Izinkan Java pada jaringan privat: **TCP 7777** masuk ke server, dan **UDP dari port server 9999** menuju port dinamis klien. Jika UDP tidak sampai, klien memperkirakan hitung mundur dari informasi TCP terakhir; hanya server yang berhak menetapkan hasil.
 
-### TLS untuk koneksi TCP melalui jaringan tidak tepercaya
+### TLS untuk jaringan tidak tepercaya
 
-Mode default adalah **TCP tanpa enkripsi untuk demo LAN tepercaya**. Untuk penggunaan lewat internet, gunakan `-Tls` pada **server dan semua klien**. Alamat server harus dapat dijangkau klien; TLS tidak mengubah firewall, NAT, atau rute jaringan.
+Mode biasa menggunakan TCP tanpa enkripsi untuk demo LAN. Untuk TLS, gunakan sertifikat yang dipercaya klien dan memuat IP/hostname server pada Subject Alternative Name. Contoh pembuatan sertifikat demo untuk IP `192.168.1.10` (sesuaikan terlebih dahulu):
 
-Contoh sertifikat demo untuk IP server `192.168.1.10` (ganti dengan alamat sesungguhnya; gunakan `SAN=dns:nama.host` jika memakai hostname). Jalankan di laptop server; `keytool` tersedia bersama JDK:
-
-```powershell
+```bat
 keytool -genkeypair -alias livehammer -keyalg RSA -keysize 3072 -validity 365 -storetype PKCS12 -keystore server.p12 -dname "CN=LiveHammer" -ext "SAN=ip:192.168.1.10"
 keytool -exportcert -rfc -alias livehammer -keystore server.p12 -file livehammer.crt
 ```
 
-Bagikan **sertifikat publik `livehammer.crt` saja** kepada perangkat klien melalui saluran yang dikenal. Pada setiap klien, impor sertifikat tersebut:
+Salin hanya sertifikat publik `livehammer.crt` melalui jalur yang dikenal, lalu pada klien:
 
-```powershell
+```bat
 keytool -importcert -alias livehammer -file livehammer.crt -keystore client-trust.p12 -storetype PKCS12
 ```
 
-```powershell
-# Server
-powershell -ExecutionPolicy Bypass -File .\livehammer.ps1 server -Tls -CertificateStore .\server.p12
-# Klien (ganti admin dengan bidder untuk peserta)
-powershell -ExecutionPolicy Bypass -File .\livehammer.ps1 admin -Tls -CertificateStore .\client-trust.p12
-```
+Tambahkan opsi berikut **sebelum `-cp`** pada perintah Java. Ganti `PASSWORD_STORE` dengan password keystore/truststore (bukan password akun lelang):
 
-Skrip meminta password penyimpanan sertifikat jika `LIVEHAMMER_STORE_PASSWORD` belum diatur. Password ini berbeda fungsinya dari password akun admin. Klien memverifikasi kepercayaan sertifikat **dan** IP/hostname. UDP hanya membawa ID barang, versi, dan detik tersisa.
+- **Server:** `-Dhammer.tls=true -Djavax.net.ssl.keyStore=server.p12 -Djavax.net.ssl.keyStorePassword=PASSWORD_STORE`
+- **Setiap klien:** `-Dhammer.tls=true -Djavax.net.ssl.trustStore=client-trust.p12 -Djavax.net.ssl.trustStorePassword=PASSWORD_STORE`
 
-## Hubungan dengan [modul praktikum](https://ramads.github.io/mk/prognet/)
+TLS melindungi TCP; datagram timer tetap hanya berisi ID barang, sisa detik dan versi. Jangan bagikan keystore privat server atau database bersama aplikasi klien.
 
-| Modul | Penerapan |
+## Penyimpanan dan identitas
+
+| Lokasi | Isi |
 |---|---|
-| 1 — Stream I/O | Pesan UTF-8 melalui stream TCP, baca/kompres foto, ekspor CSV. |
-| 2 — URL & URLConnection | `ImageUtil.urlToBase64()` mengambil foto HTTP(S) dari GUI admin dengan timeout dan batas ukuran. |
-| 3 — Thread & Multithreading | Thread pool server, penjadwal timer, listener TCP/UDP, serta `SwingWorker` untuk pekerjaan lambat. |
-| 4 — Sinkronisasi Thread | Server mengurutkan transaksi dan antrean notifikasi; perubahan GUI berjalan pada Swing event-dispatch thread. |
-| 5 — Socket TCP/IP | Login, katalog, bid, riwayat, dan pengumuman hasil; mendukung TLS. |
-| 6 — Socket UDP | `DatagramSocket` mengirim hitung mundur per barang; klien mengabaikan tick versi lama atau barang yang sudah ditutup. |
+| `src/` | Program server, database, jaringan, dan GUI. Tiga kelas utama bernama sama dengan konfigurasi Run di atas. |
+| `assets/icons/`, `assets/images/` | Ikon LiveHammer dan ilustrasi papan lelang untuk login. |
+| `lib/` | Driver `sqlite-jdbc-3.50.3.0.jar`. |
+| `data/livehammer.db` | Database lokal server untuk akun, barang, foto, bid, dan hasil. Database baru dibuat kosong, tanpa barang contoh. Data yang tersimpan dipakai kembali setelah restart. |
+| `exports/` | Lokasi awal **Ekspor CSV** di laptop admin. Lokasi lain bisa dipilih. |
+| `build/` | Hasil kompilasi lokal. |
 
-SQLite melengkapi modul: `auction_items` menyimpan keadaan lelang, `bids` menyimpan riwayat berurutan, `users` menyimpan identitas peserta dan hash password bersalt, `item_images` memisahkan foto dari katalog, dan `add_requests` mencegah duplikasi ketika form yang sama dikirim ulang setelah konfirmasi terputus. WAL, indeks, transaksi bid atomik, dan pengiriman perubahan per barang menjaga jalur bid tetap kecil. Tidak ada penulisan database setiap detik.
+Untuk memakai database demo terpisah, tambahkan `-Dhammer.db=data/demo.db` sebelum `-cp` pada server. Buka program **dari root proyek** agar aset dan data ditemukan dengan benar. Pada SQLite mode WAL, jangan pindahkan hanya `.db` ketika `-wal` masih berisi transaksi. Gunakan SQLite Backup API untuk salinan konsisten.
 
-## Uji QA
+- Nama akun baru: 3–32 karakter ASCII (huruf/angka, lalu boleh titik, `_`, `-`). Awalan `admin` dicadangkan. `budi.047` dan `BUDI.047` merupakan akun yang sama. Untuk akun lama, nama akun dan password tetap berlaku; ID lama dan relasi riwayat dipertahankan.
+- Nama tampilan boleh sama. `Budi (budi.047)` dan `Budi (budi.052)` berbeda pada riwayat dan hasil lelang. Akun aktif tidak bisa digunakan sekaligus di dua perangkat. Setelah menutup sesi lama, gunakan **Coba lagi**; jika koneksi lama putus mendadak, tunggu deteksi timeout.
+- Login salah tidak membuat akun baru. Password peserta disimpan sebagai hash bersalt. Penghitungan hash dilakukan di luar bagian yang mengunci transaksi bid.
+- Riwayat dibuka mulai dari **50 bid terbaru**. Pilih **Muat sebelumnya** untuk data yang lebih lama. Bid baru tetap masuk saat riwayat sedang dilihat.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\livehammer.ps1 qa
-```
+## Kesesuaian dengan [modul praktikum Pemrograman Internet](https://ramads.github.io/mk/prognet/)
 
-`qa/AuctionQA.java` menyalakan server sungguhan menggunakan port, sertifikat, dan database sementara. Ia menguji login, URL foto, transaksi bersamaan, rollback ketika SQLite gagal memperbarui harga, penutupan manual dan otomatis, pemulihan, dan TLS. Pada desktop ia juga membuka GUI admin dan bidder, menekan tombol bid, memeriksa data CSV dan memverifikasi bahwa pilihan serta draf nominal bertahan saat barang lain berubah. Bagian GUI dilewati pada lingkungan headless.
+| Modul | Implementasi dan cara menunjukkannya |
+|---|---|
+| 1. Stream I/O | `AuctionConnection`, `LiveHammerServer`, `ImageUtil`: pesan karakter UTF-8 di-buffer; file/foto dibaca sebagai byte. Coba foto lokal dan ekspor CSV. |
+| 2. URL & URLConnection | `ImageUtil.urlToBase64`: tab admin **Tambah barang → URL** membaca respons HTTP(S) lewat `HttpURLConnection`, dengan timeout dan batas ukuran. |
+| 3. Thread & Multithreading | `LiveHammerServer` memakai thread pool dan penjadwal; `AuctionConnection` memiliki listener TCP/UDP dan penulis TCP. `SwingWorker` menangani pemuatan gambar/ekspor di luar thread GUI. |
+| 4. Sinkronisasi Thread | Di `LiveHammerServer`, validasi bid, transaksi SQLite dan pengantrean pengumuman dijalankan berurutan di bawah monitor server. Dua peserta yang menawar harga minimum sama hanya menghasilkan satu bid sah pada harga itu. |
+| 5. Socket TCP/IP | `ServerSocket`/`Socket` untuk daftar, masuk, penawaran, katalog, riwayat dan pengumuman pemenang. |
+| 6. Socket UDP | `DatagramSocket`/`DatagramPacket` mengirim hitung mundur per barang. Paket terlambat dari versi lama tidak boleh mengubah hasil TCP. |
 
-**Yang masih perlu diuji sebelum presentasi:** jalankan di dua atau tiga laptop pada Wi-Fi demo, buat satu peserta putus koneksi ketika sedang menawar, lalu cocokkan status, riwayat, dan hasil pada kedua layar setelah tersambung kembali. Uji juga tampilan pada resolusi dan skala layar proyektor yang dipakai.
+**Perbedaan dengan contoh praktikum:** Modul 2 juga mencontohkan membaca halaman web dan `DataInputStream`/`DataOutputStream`. Di sini resource adalah foto; aplikasi membutuhkan byte gambar dan protokol pesan teks, bukan parsing HTML atau stream angka biner. Modul 3 menggunakan pekerjaan lelang, bukan perhitungan sinus/cosinus. Modul 4 mencegah konflik transaksi, bukan sengaja membuat deadlock. Modul 5–6 memberi contoh echo: di sini server **memvalidasi dan mengumumkan** bid melalui TCP serta **mengirim detak satu arah** melalui UDP. Mengirim hasil pemenang hanya lewat UDP berisiko hilang atau tiba tidak berurutan. SQLite/JDBC, autentikasi, TLS, dan Swing adalah lapisan tambahan; keenam konsep jaringan tetap dipakai.

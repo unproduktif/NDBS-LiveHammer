@@ -1,0 +1,9 @@
+/build/
+/qa/
+/data/
+/exports/
+*.class
+*.db
+*.db-wal
+*.db-shm
+*.p12

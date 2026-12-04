@@ -11,6 +11,7 @@ public class ItemInfo {
             category = "",
             condition = "",
             leader = "",
+            leaderLabel = "",
             status = "",
             reserveState = "NONE",
             description = "";
@@ -36,6 +37,7 @@ public class ItemInfo {
         i.reserveState = f[12];
         i.description = f[13];
         i.version = Long.parseLong(f[14]);
+        i.leaderLabel = f.length > 15 ? f[15] : i.leader;
         return i;
     }
 
@@ -69,6 +71,23 @@ public class ItemInfo {
 
     public boolean isLive() {
         return "LIVE".equals(status);
+    }
+
+    static String person(String account, String display) {
+        if (account == null || account.isEmpty()) return "";
+        return display == null || display.isBlank() || display.equals(account)
+                ? account
+                : display + " (" + account + ")";
+    }
+
+    static String statusText(String status) {
+        return switch (status) {
+            case "LIVE" -> "Berlangsung";
+            case "UPCOMING" -> "Belum dibuka";
+            case "SOLD" -> "Terjual";
+            case "UNSOLD" -> "Tidak terjual";
+            default -> status;
+        };
     }
 
     // ---------- Helper statis ----------

@@ -1,0 +1,28 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "LiveHammer: Server",
+            "type": "java",
+            "request": "launch",
+            "mainClass": "LiveHammerServer",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "vmArgs": "--enable-native-access=ALL-UNNAMED"
+        },
+        {
+            "name": "LiveHammer: Admin",
+            "type": "java",
+            "request": "launch",
+            "mainClass": "AdminAuctionGUI",
+            "cwd": "${workspaceFolder}"
+        },
+        {
+            "name": "LiveHammer: Bidder",
+            "type": "java",
+            "request": "launch",
+            "mainClass": "BidderAuctionGUI",
+            "cwd": "${workspaceFolder}"
+        }
+    ]
+}
