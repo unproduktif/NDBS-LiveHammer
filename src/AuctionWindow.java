@@ -8,6 +8,8 @@ import java.util.function.Supplier;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.*;
+import javax.swing.plaf.basic.BasicSplitPaneDivider;
+import javax.swing.plaf.basic.BasicSplitPaneUI;
 
 /** Katalog dan detail bersama: satu pilihan barang untuk timer, riwayat dan semua aksi. */
 abstract class AuctionWindow extends JFrame implements AuctionConnection.Listener {
@@ -15,7 +17,11 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
             TEAL = LiveHammerStyle.GREEN,
             MUTED = new Color(80, 96, 110);
     final Map<String, ItemInfo> items = new LinkedHashMap<>();
-    final Set<String> mine = new HashSet<>();
+    final Set<String> mine = new HashSet<>(), favorites = new HashSet<>();
+    private final JComboBox<String> sort = new JComboBox<>(new String[]{"Urutan katalog","Harga terendah","Harga tertinggi","Nama A–Z","Jadwal terdekat"});
+    private final JLabel notice = new JLabel(" ");
+    private final Set<String> endingNotified=new HashSet<>();
+    AuctionExtras extras;
     final JComboBox<String> filter;
     final JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
     final JTabbedPane tabs = new JTabbedPane();
@@ -43,6 +49,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                     return false;
                 }
             };
+    private JButton activityToggle;
     private final JTextArea feed = new JTextArea(3, 40);
     final LotGrid grid = new LotGrid(this);
     private boolean selecting;
@@ -50,6 +57,9 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
     String selected, username;
     private int online;
     private final boolean admin;
+    private final DashboardStats stats;
+    private final JTextField search = new JTextField();
+    private int detailWidth = 310;
     private AuctionConnection net;
     final EntryPanel entry;
     private final CardLayout screens = new CardLayout();
@@ -62,12 +72,13 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
         super("NDBS LiveHammer  |  " + (admin ? "Panel Pelelang" : "Ruang Penawar"));
         username = user;
         this.admin = admin;
+        stats = new DashboardStats(admin);
         filter =
                 new JComboBox<>(
                         admin
                                 ? new String[] {"Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD"}
                                 : new String[] {
-                                    "Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD", "Lelang Saya"
+                                    "Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD", "Lelang Saya", "Wishlist", "Saya Menang"
                                 });
         directLogin = pass != null;
         entry = new EntryPanel(admin, this::connect, this::endConnection);
@@ -77,21 +88,22 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         Rectangle screen =
                 GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        setSize(Math.min(1160, screen.width), Math.min(780, screen.height));
-        setMinimumSize(new Dimension(Math.min(780, screen.width), Math.min(560, screen.height)));
+        setSize(Math.min(1360, screen.width), Math.min(900, screen.height));
+        setMinimumSize(new Dimension(Math.min(680, screen.width), Math.min(520, screen.height)));
         setLocationRelativeTo(null);
         var icon = LiveHammerStyle.asset("icons/livehammer.png");
         if (icon != null) setIconImage(icon);
         JPanel header = new JPanel(new BorderLayout(18, 4));
         header.setBackground(NAVY);
         header.setBorder(new EmptyBorder(12, 16, 12, 16));
-        JLabel brand = label("NDBS  /  LiveHammer", 22);
+        JLabel brand = label("LiveHammer  /  2.1", 20);
         if (icon != null)
             brand.setIcon(new ImageIcon(icon.getScaledInstance(30, 30, Image.SCALE_SMOOTH)));
         brand.setForeground(Color.WHITE);
         summary.setForeground(Color.WHITE);
         connectionLabel.setForeground(new Color(172, 231, 223));
         header.add(brand, BorderLayout.WEST);
+        summary.setFont(summary.getFont().deriveFont(12f));
         header.add(summary);
         header.add(connectionLabel, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
@@ -100,11 +112,23 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
         add(body);
         connectionLabel.setText("Belum terhubung");
 
-        JPanel catalog = new JPanel(new BorderLayout(0, 8));
+        JPanel catalog = LiveHammerStyle.surface(new BorderLayout(0, 8), 10);
         JPanel bar = new JPanel(new BorderLayout());
-        bar.add(label("Katalog lelang", 17));
-        bar.add(filter, BorderLayout.EAST);
-        catalog.add(bar, BorderLayout.NORTH);
+        JPanel tools = new JPanel(new BorderLayout(8,6));tools.setOpaque(false);
+        JLabel catalogTitle=label("Katalog lelang",17);
+        bar.setOpaque(false);bar.add(catalogTitle,BorderLayout.WEST);bar.add(filter,BorderLayout.EAST);
+        tools.add(bar,BorderLayout.NORTH);
+        search.setToolTipText("Cari nama, ID, kategori, atau kondisi barang");
+        JLabel searchLabel=LiveHammerStyle.muted("Cari barang");searchLabel.setLabelFor(search);
+        JPanel searchRow=new JPanel(new BorderLayout(6,0));searchRow.setOpaque(false);searchRow.add(searchLabel,BorderLayout.WEST);searchRow.add(search);tools.add(searchRow);
+        search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
+            public void insertUpdate(javax.swing.event.DocumentEvent e){refreshCatalog();}
+            public void removeUpdate(javax.swing.event.DocumentEvent e){refreshCatalog();}
+            public void changedUpdate(javax.swing.event.DocumentEvent e){refreshCatalog();}
+        });
+        JPanel sortRow=new JPanel(new BorderLayout(6,0));sortRow.setOpaque(false);sortRow.add(LiveHammerStyle.muted("Urutkan"),BorderLayout.WEST);sortRow.add(sort);tools.add(sortRow,BorderLayout.SOUTH);
+        sort.addActionListener(e->refreshCatalog());
+        catalog.add(tools, BorderLayout.NORTH);
         DefaultTableCellRenderer money = new DefaultTableCellRenderer();
         money.setHorizontalAlignment(SwingConstants.RIGHT);
         filter.setRenderer(
@@ -127,7 +151,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
         JScrollPane cards =
                 new JScrollPane(
                         grid,
-                        JScrollPane.VERTICAL_SCROLLBAR_ALWAYS,
+                        JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                         JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         cards.setBorder(null);
         cards.getViewport()
@@ -137,11 +161,13 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                             if (ready && !selecting) grid.refreshVisible(false);
                         });
         catalog.add(cards);
-        JPanel detail = new JPanel();
+        JPanel detail = new WidthPanel();
         detail.setLayout(new BoxLayout(detail, BoxLayout.Y_AXIS));
-        detail.setBorder(new EmptyBorder(12, 14, 12, 14));
-        photo.setPreferredSize(new Dimension(380, 165));
-        photo.setMaximumSize(new Dimension(Integer.MAX_VALUE, 165));
+        detail.setBackground(Color.WHITE);
+        detail.setBorder(new EmptyBorder(14, 16, 14, 16));
+        meta.setForeground(MUTED);reserve.setForeground(MUTED);
+        photo.setPreferredSize(new Dimension(320, 190));
+        photo.setMaximumSize(new Dimension(Integer.MAX_VALUE, 190));
         for (JComponent c :
                 new JComponent[] {
                     photo, name, meta, description, leader, reserve, label("Riwayat penawaran", 14)
@@ -150,11 +176,11 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
             detail.add(c);
             detail.add(Box.createVerticalStrut(5));
         }
-        actions.setMaximumSize(new Dimension(Integer.MAX_VALUE, 95));
+        actions.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
         JTable bids = new JTable(history);
         LiveHammerStyle.table(bids);
         bids.getColumnModel().getColumn(2).setCellRenderer(money);
-        bids.setRowHeight(23);
+        bids.setRowHeight(30);
         bids.setFillsViewportHeight(true);
         JScrollPane hist = new JScrollPane(bids);
         hist.setPreferredSize(new Dimension(340, 130));
@@ -163,43 +189,110 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
         older.setAlignmentX(0f);
         detail.add(older);
         JScrollPane scroll = new JScrollPane(detail);
-        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        LiveHammerStyle.scroll(scroll);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.getViewport().addComponentListener(new ComponentAdapter(){public void componentResized(ComponentEvent e){int w=Math.max(120,scroll.getViewport().getWidth()-38);if(w!=detailWidth){detailWidth=w;refreshDetail();}}});
         // Harga dan tombol tetap terlihat walaupun pengguna sedang menggulir riwayat.
-        JPanel offer = new JPanel(new BorderLayout(4, 3));
-        offer.setBorder(new EmptyBorder(6, 10, 6, 10));
-        offer.add(price, BorderLayout.WEST);
-        JPanel timing = new JPanel(new GridLayout(2, 1));
-        timing.add(timer);
-        timing.add(nextMinimum);
-        offer.add(timing, BorderLayout.CENTER);
+        JPanel offer = LiveHammerStyle.surface(new BorderLayout(0, 6), 10);
+        JPanel pricing=new JPanel(new BorderLayout(8,2));pricing.setOpaque(false);
+        JPanel priceBlock=new JPanel(new BorderLayout());priceBlock.setOpaque(false);priceBlock.add(LiveHammerStyle.muted("Harga saat ini"),BorderLayout.NORTH);priceBlock.add(price);
+        pricing.add(priceBlock,BorderLayout.NORTH);
+        JPanel timing = new JPanel(new GridLayout(2, 1));timing.setOpaque(false);
+        timing.add(timer); timing.add(nextMinimum); pricing.add(timing,BorderLayout.SOUTH);
+        notice.setForeground(LiveHammerStyle.BLUE);notice.setFont(notice.getFont().deriveFont(Font.BOLD,12f));
+        JPanel topOffer=new JPanel(new BorderLayout(0,4));topOffer.setOpaque(false);topOffer.add(notice,BorderLayout.NORTH);topOffer.add(pricing);
+        offer.add(topOffer, BorderLayout.NORTH);
         offer.add(actions, BorderLayout.SOUTH);
         JPanel stage = new JPanel(new BorderLayout());
         stage.add(scroll);
         stage.add(offer, BorderLayout.SOUTH);
+        actions.setOpaque(false);
         tabs.addTab("Detail & aksi", stage);
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, catalog, tabs);
-        split.setBorder(new EmptyBorder(12, 12, 8, 12));
-        split.setResizeWeight(.55);
-        split.setDividerLocation(635);
-        split.addComponentListener(
-                new ComponentAdapter() {
-                    private boolean compact;
+        tabs.setTabLayoutPolicy(JTabbedPane.WRAP_TAB_LAYOUT);
+        // Keep catalog and detail visible side by side. The previous compact-mode
+        // reparenting could leave the split divider at x=0 after a resize/login.
+        // A single persistent JSplitPane avoids that state and is shared by admin
+        // and bidder because both screens inherit AuctionWindow.
+        catalog.setMinimumSize(new Dimension(245, 180));
+        catalog.setPreferredSize(new Dimension(420, 560));
+        tabs.setMinimumSize(new Dimension(300, 180));
+        tabs.setPreferredSize(new Dimension(560, 560));
 
-                    public void componentResized(ComponentEvent event) {
-                        boolean narrow = split.getWidth() < 980;
-                        if (compact != narrow) {
-                            compact = narrow;
-                            photo.setVisible(!compact);
-                            split.setDividerLocation(compact ? .32 : .55);
-                        }
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, catalog, tabs);
+        split.setBorder(new EmptyBorder(6, 12, 8, 12));
+        split.setDividerSize(16);
+        split.setOneTouchExpandable(true);
+        split.setContinuousLayout(true);
+        split.setResizeWeight(0.42);
+        split.setOpaque(false);
+        split.setBackground(new Color(0xE2E8F0));
+        split.setUI(new BasicSplitPaneUI() {
+            @Override
+            public BasicSplitPaneDivider createDefaultDivider() {
+                return new BasicSplitPaneDivider(this) {
+                    {
+                        setBackground(new Color(0xE2E8F0));
+                        setBorder(BorderFactory.createMatteBorder(
+                                0, 1, 0, 1, new Color(0xCBD5E1)));
+                        setCursor(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR));
                     }
+
+                    @Override
+                    public void paint(Graphics graphics) {
+                        super.paint(graphics);
+                        Graphics2D g = (Graphics2D) graphics.create();
+                        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                                RenderingHints.VALUE_ANTIALIAS_ON);
+                        int cx = getWidth() / 2;
+                        int cy = getHeight() / 2;
+                        g.setColor(new Color(0x94A3B8));
+                        g.fillRoundRect(cx - 2, cy - 23, 4, 46, 4, 4);
+                        g.setColor(new Color(0x64748B));
+                        for (int dot = -1; dot <= 1; dot++) {
+                            g.fillOval(cx - 1, cy + dot * 6 - 1, 3, 3);
+                        }
+                        g.dispose();
+                    }
+                };
+            }
+        });
+
+        JPanel workspace = new JPanel(new BorderLayout());
+        workspace.add(split, BorderLayout.CENTER);
+        // Set the initial divider only after Swing has assigned a real size.
+        // Do not reset it on subsequent resizes: users can keep their own width.
+        final boolean[] dividerInitialized = {false};
+        split.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                if (dividerInitialized[0] || split.getWidth() <= 0) return;
+                dividerInitialized[0] = true;
+                SwingUtilities.invokeLater(() -> {
+                    int available = split.getWidth()
+                            - split.getInsets().left - split.getInsets().right
+                            - split.getDividerSize();
+                    int left = Math.max(245, Math.min((int) (available * 0.42), available - 300));
+                    split.setDividerLocation(left);
+                    split.revalidate();
                 });
-        room.add(split);
-        feed.setEditable(false);
-        feed.setBackground(NAVY);
-        feed.setForeground(Color.WHITE);
-        feed.setBorder(new EmptyBorder(4, 12, 4, 12));
-        room.add(new JScrollPane(feed), BorderLayout.SOUTH);
+            }
+        });
+        room.add(stats, BorderLayout.NORTH);
+        room.add(workspace, BorderLayout.CENTER);
+        feed.setEditable(false);feed.setLineWrap(true);feed.setWrapStyleWord(true);feed.setRows(2);
+        feed.setBackground(NAVY);feed.setForeground(Color.WHITE);feed.setBorder(new EmptyBorder(6,12,6,12));
+        JPanel activity=new JPanel(new BorderLayout());JButton toggle=button("Aktivitas lelang  ▾",()->{});activityToggle=toggle;
+        JScrollPane logScroll=new JScrollPane(feed);LiveHammerStyle.scroll(logScroll);activity.add(toggle,BorderLayout.NORTH);activity.add(logScroll);
+        toggle.addActionListener(e->{logScroll.setVisible(!logScroll.isVisible());toggle.setText(logScroll.isVisible()?"Aktivitas lelang  ▾":"Aktivitas lelang  ▸");activity.revalidate();});
+        logScroll.setVisible(false);toggle.setText("Aktivitas lelang  ▸");
+        room.add(activity,BorderLayout.SOUTH);
+        room.addComponentListener(new ComponentAdapter(){
+            public void componentResized(ComponentEvent e){
+                boolean enough = room.getHeight() >= 550;
+                if(stats.isVisible()!=enough){stats.setVisible(enough);room.revalidate();}
+            }
+        });
+        header.addComponentListener(new ComponentAdapter(){public void componentResized(ComponentEvent e){summary.setVisible(header.getWidth()>=820);}});
         grid.addListSelectionListener(
                 e -> {
                     if (!selecting && !e.getValueIsAdjusting()) choose(grid.getSelectedValue());
@@ -213,6 +306,10 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                             grid.refreshVisible(false);
                             updateTimer();
                             refreshActions();
+                            if(!admin)for(ItemInfo i:items.values()){
+                                int s=seconds(i);if(!i.isLive()||s>10){endingNotified.remove(i.id);continue;}
+                                if(s>0&&(mine.contains(i.id)||favorites.contains(i.id))&&endingNotified.add(i.id))notifyUser("["+i.id+"] "+i.name+" hampir berakhir ("+s+" detik).");
+                            }
                         });
         addWindowListener(
                 new WindowAdapter() {
@@ -221,6 +318,15 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                         endConnection();
                     }
                 });
+    }
+
+    /** Force the scrolling content to follow the viewport width. */
+    private static final class WidthPanel extends JPanel implements Scrollable {
+        public Dimension getPreferredScrollableViewportSize(){return getPreferredSize();}
+        public int getScrollableUnitIncrement(Rectangle r,int o,int d){return 18;}
+        public int getScrollableBlockIncrement(Rectangle r,int o,int d){return Math.max(18,(o==SwingConstants.VERTICAL?r.height:r.width)-18);}
+        public boolean getScrollableTracksViewportWidth(){return true;}
+        public boolean getScrollableTracksViewportHeight(){return false;}
     }
 
     void open() {
@@ -256,7 +362,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
 
     static JButton button(String text, Runnable action) {
         JButton b = new JButton(text);
-        b.setFocusPainted(true);
+        LiveHammerStyle.secondary(b);
         b.addActionListener(e -> action.run());
         return b;
     }
@@ -300,14 +406,21 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
 
     private boolean matchesFilter(ItemInfo i) {
         String f = (String) filter.getSelectedItem();
-        return "Semua".equals(f)
-                || i.status.equals(f)
-                || "Lelang Saya".equals(f) && mine.contains(i.id);
+        String q=search.getText().trim().toLowerCase(Locale.ROOT);
+        boolean text=(i.id+" "+i.name+" "+i.category+" "+i.condition).toLowerCase(Locale.ROOT).contains(q);
+        return text && ("Semua".equals(f) || i.status.equals(f) || "Lelang Saya".equals(f) && mine.contains(i.id) || "Wishlist".equals(f)&&favorites.contains(i.id) || "Saya Menang".equals(f)&&"SOLD".equals(i.status)&&username.equals(i.leader));
     }
 
-    private void refreshCatalog() {
+    void refreshCatalog() {
         List<String> visible = new ArrayList<>();
         for (ItemInfo item : items.values()) if (matchesFilter(item)) visible.add(item.id);
+        Comparator<String> cmp=switch(sort.getSelectedIndex()){
+            case 1->Comparator.comparingLong(id->items.get(id).price);
+            case 2->Comparator.<String>comparingLong(id->items.get(id).price).reversed();
+            case 3->Comparator.comparing(id->items.get(id).name,String.CASE_INSENSITIVE_ORDER);
+            case 4->Comparator.comparingLong(id->items.get(id).scheduledAt>0?items.get(id).scheduledAt:Long.MAX_VALUE);
+            default->null;
+        };if(cmp!=null) visible.sort(cmp);
         selecting = true;
         grid.showLots(visible, selected);
         selecting = false;
@@ -317,6 +430,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
     }
 
     private void updateSummary() {
+        stats.update(items.values(),mine,username,online);
         summary.setText(
                 (admin ? "Pelelang" : identity)
                         + "     |     "
@@ -336,6 +450,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
             requested.add(id);
         if (id != null) requestPhoto(id);
         refreshDetail();
+        if(extras!=null)extras.selection();
     }
 
     void requestPhoto(String id) {
@@ -350,7 +465,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
 
     String position(ItemInfo item) {
         if (admin && item.bidCount > 0) return item.bidCount + " bid · " + item.leaderLabel;
-        if (!mine.contains(item.id)) return item.bidCount + " penawaran";
+        if (!mine.contains(item.id)) return (favorites.contains(item.id)?"★ Favorit · ":"")+item.bidCount + " penawaran";
         if (item.isLive()) return username.equals(item.leader) ? "Anda memimpin" : "Anda dilampaui";
         return "SOLD".equals(item.status) && username.equals(item.leader)
                 ? "Anda menang"
@@ -365,7 +480,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
 
     private void refreshDetail() {
         ItemInfo i = current();
-        name.setText(i == null ? "Pilih barang di katalog" : ItemInfo.html(i.name, 310));
+        name.setText(i == null ? "Pilih barang di katalog" : ItemInfo.html(i.name, detailWidth));
         meta.setText(
                 i == null
                         ? " "
@@ -379,8 +494,9 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                                         + ItemInfo.rupiah(i.startPrice)
                                         + "  •  Kenaikan "
                                         + ItemInfo.rupiah(i.increment),
-                                310));
-        description.setText(i == null ? " " : ItemInfo.html(i.description, 310));
+                                detailWidth));
+        description.setText(i == null ? " " : ItemInfo.html(i.description+(i.scheduledAt>0?" • Jadwal: "+AuctionExtras.date(i.scheduledAt):"")+(i.status.equals("UPCOMING")?" • Durasi "+i.durationSeconds+" dtk":""), detailWidth));
+        notice.setText(i==null?" ": !admin&&mine.contains(i.id)?position(i):i.scheduledAt>0?"Terjadwal otomatis":" ");
         price.setText(i == null ? "—" : ItemInfo.rupiah(i.price));
         price.setForeground(TEAL);
         leader.setText(
@@ -431,11 +547,13 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
         ItemInfo i = current();
         nextMinimum.setText(
                 i != null && i.isLive() ? "Minimum " + ItemInfo.rupiah(i.nextMin) : " ");
+        timer.setForeground(NAVY);
         if (i == null) timer.setText(" ");
         else if (!i.isLive()) timer.setText(i.id + "   " + ItemInfo.statusText(i.status));
         else if (!ready) timer.setText("Menunggu sinkronisasi");
         else {
             int s = seconds(i);
+            timer.setForeground(s<=10?LiveHammerStyle.RED:LiveHammerStyle.GREEN);
             timer.setText(
                     s == 0
                             ? "Waktu habis • menunggu hasil"
@@ -474,6 +592,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
         connectionLabel.setText(status);
         updateTimer();
         refreshActions();
+        if(extras!=null)extras.offline();
         extra(new String[] {"OFFLINE"});
     }
 
@@ -502,14 +621,27 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                 if (!username.equals(p[1])) {
                     selected = null;
                     feed.setText("");
+                    endingNotified.clear();favorites.clear();mine.clear();if(extras!=null)extras.reset();
                     resetUser();
                 }
                 username = p[1];
                 identity = p[2];
             }
+            case "FAVORITES" -> {
+                favorites.clear();if(p.length>1&&!p[1].isEmpty()) Collections.addAll(favorites,p[1].split(","));
+                if(ready)refreshCatalog();if(extras!=null)extras.selection();
+            }
+            case "REMOVED" -> {
+                items.remove(p[1]);favorites.remove(p[1]);mine.remove(p[1]);photos.remove(p[1]);requested.remove(p[1]);requestedPhotos.remove(p[1]);histories.remove(p[1]);firstSeq.remove(p[1]);clockEnd.remove(p[1]);
+                refreshCatalog();if(extras!=null)extras.changed();note("Barang "+p[1]+" dihapus dari katalog.");
+            }
+            case "PHOTO_CHANGED" -> {photos.remove(p[1]);requestedPhotos.remove(p[1]);grid.repaintLot(p[1]);if(p[1].equals(selected)){requestPhoto(p[1]);refreshDetail();}}
+            case "PROFILE_UPDATED" -> {identity=p[1];updateSummary();if(extras!=null)extras.message(p);}
+            case "EDIT_INFO", "USERS", "MY_HISTORY", "PRICE_CHART", "OK", "PROFILE" -> {if(extras!=null)extras.message(p);}
             case "MINE" -> {
                 mine.clear();
                 if (!p[1].isEmpty()) Collections.addAll(mine, p[1].split(","));
+                updateSummary();
             }
             case "CATALOG" -> {
                 items.clear();
@@ -528,6 +660,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                 entry.password.setText("");
                 screens.show(body, "room");
                 getRootPane().setDefaultButton(null);
+                if(extras!=null)extras.changed();
             }
             case "ITEM" -> {
                 ItemInfo i = ItemInfo.parse(p[1]);
@@ -537,14 +670,16 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                         && i.isLive()
                         && prev.leader.equals(username)
                         && !i.leader.equals(username))
-                    note("[" + i.id + "] Penawaran Anda dilampaui oleh " + i.leaderLabel + ".");
+                    notifyUser("[" + i.id + "] Penawaran Anda dilampaui oleh " + i.leaderLabel + ".");
+                if(prev!=null&&!admin&&mine.contains(i.id)&&prev.isLive()&&!i.isLive())notifyUser("["+i.id+"] "+(i.status.equals("SOLD")&&username.equals(i.leader)?"Anda memenangkan "+i.name+" seharga "+ItemInfo.rupiah(i.price):"Lelang "+i.name+" berakhir; Anda tidak menang."));
                 accept(i);
-                if (prev == null || matchesFilter(prev) != matchesFilter(i)) refreshCatalog();
+                if (prev == null || sort.getSelectedIndex()!=0 || matchesFilter(prev) != matchesFilter(i)||!prev.name.equals(i.name)) refreshCatalog();
                 else {
                     grid.repaintLot(i.id);
                     if (!prev.status.equals(i.status)) updateSummary();
                     if (i.id.equals(selected)) refreshDetail();
                 }
+                if(extras!=null)extras.changed();
             }
             case "HISTORY" -> {
                 firstSeq.put(p[1], Integer.parseInt(p[2]));
@@ -575,8 +710,11 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                 if (username.equals(p[4]) && mine.add(p[1])) {
                     if ("Lelang Saya".equals(filter.getSelectedItem())) refreshCatalog();
                     else grid.repaintLot(p[1]);
+                    updateSummary();
+                    if(p[1].equals(selected))refreshDetail();
                 }
                 note("[" + p[1] + "] " + entry[1] + " menawar " + entry[2] + ".");
+                if(extras!=null)extras.changed();
             }
             case "HAMMER" ->
                     note(
@@ -598,14 +736,19 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
             }
             case "ERROR" -> {
                 note("Ditolak: " + p[1]);
+                if(activityToggle!=null)activityToggle.setText("Aktivitas • Perintah ditolak");
+                notice.setText(ItemInfo.html("Ditolak: "+p[1],Math.max(120,detailWidth)));
                 loadingOlder.clear();
                 refreshHistory();
+                if(extras!=null)extras.message(p);
                 extra(p);
             }
-            case "LOG" -> note(p[1]);
+            case "LOG" -> {note(p[1]);if(extras!=null&&p[1].contains("Anti-sniping")&&selected!=null&&p[1].startsWith("["+selected+"]"))extras.notification(p[1]);}
             default -> extra(p);
         }
     }
 
+    private void notifyUser(String text){note(text);if(activityToggle!=null)activityToggle.setText("Aktivitas • Notifikasi baru");if(extras!=null)extras.notification(text);}
+    void installExtras(boolean admin,Runnable export){extras=new AuctionExtras(this,admin,export);JScrollPane scroll=new JScrollPane(extras);scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);LiveHammerStyle.scroll(scroll);tabs.addTab("Fitur & laporan",scroll);tabs.addChangeListener(e->{if(tabs.getSelectedComponent()==scroll){extras.selection();extras.changed();}});}
     void resetUser() {}
 }

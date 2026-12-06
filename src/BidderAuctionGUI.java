@@ -13,7 +13,7 @@ public final class BidderAuctionGUI extends AuctionWindow {
     public BidderAuctionGUI(String host, String name, String pass) {
         super(host, name, pass, false);
         LiveHammerStyle.primary(submit);
-        actions.setLayout(new GridLayout(2, 1, 0, 4));
+        actions.setLayout(new GridLayout(0, 1, 0, 5));
         JPanel shortcuts = new JPanel(new GridLayout(1, 3, 4, 0));
         for (int n = 0; n < quick.length; n++) {
             final int step = STEPS[n];
@@ -27,12 +27,12 @@ public final class BidderAuctionGUI extends AuctionWindow {
             shortcuts.add(quick[n]);
         }
         actions.add(shortcuts);
-        JPanel custom = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        custom.add(new JLabel("Rp"));
-        custom.add(amount);
-        custom.add(submit);
-        actions.add(custom);
+        JPanel custom = new JPanel(new BorderLayout(6,0));custom.setOpaque(false);
+        JLabel rp=new JLabel("Rp");rp.setLabelFor(amount);custom.add(rp,BorderLayout.WEST);custom.add(amount);amount.setToolTipText("Masukkan nominal rupiah utuh");
+        actions.add(custom);actions.add(submit);
         amount.addActionListener(e -> submitCustom());
+        installExtras(false,()->{});
+        tabs.setTitleAt(tabs.getTabCount()-1,"Wishlist & aktivitas");
     }
 
     private void submitCustom() {
@@ -46,7 +46,9 @@ public final class BidderAuctionGUI extends AuctionWindow {
     }
 
     private void bid(ItemInfo i, long value) {
-        if (ready && i.isLive() && seconds(i) > 0) send("BID|" + i.id + "|" + value);
+        if (!ready || !i.isLive() || seconds(i)<=0) return;
+        if(value<i.nextMin||value>Math.min(ItemInfo.MAX_MONEY,i.nextMin*10)){JOptionPane.showMessageDialog(this,"Nominal di luar rentang penawaran.");return;}
+        if(JOptionPane.showConfirmDialog(this,"Tawar "+ItemInfo.rupiah(value)+" untuk "+i.name+"?","Konfirmasi penawaran",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION && ready)send("BID|" + i.id + "|" + value);
     }
 
     void selectionChanged(String old, String next) {
@@ -71,7 +73,8 @@ public final class BidderAuctionGUI extends AuctionWindow {
         for (int n = 0; n < quick.length; n++) {
             long value = i == null ? 0 : i.nextMin + STEPS[n] * i.increment;
             quick[n].setText(i != null && i.isLive() ? ItemInfo.rupiah(value) : "—");
-            quick[n].setToolTipText(n == 0 ? "Bid minimum" : "Minimum + " + STEPS[n] + " kenaikan");
+            quick[n].setText(i != null && i.isLive() ? (value>=10000000 ? (n==0?"Min. bid":"+"+STEPS[n]+" langkah") : ItemInfo.rupiah(value)) : "—");
+            quick[n].setToolTipText((n == 0 ? "Bid minimum" : "Minimum + " + STEPS[n] + " kenaikan")+": "+ItemInfo.rupiah(value));
             quick[n].setEnabled(can && value <= Math.min(ItemInfo.MAX_MONEY, i.nextMin * 10));
         }
         submit.setEnabled(can);

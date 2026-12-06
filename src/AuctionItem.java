@@ -16,6 +16,11 @@ final class AuctionItem extends ItemInfo {
         startPrice = r.getLong("start_price");
         increment = r.getLong("increment");
         reserve = r.getLong("reserve");
+        reservePrice = reserve;
+        durationSeconds = r.getInt("duration");
+        scheduledAt = r.getLong("scheduled_at");
+        extendWindow = r.getInt("extend_window");
+        extendSeconds = r.getInt("extend_seconds");
         leader = r.getString("leader");
         if (leader == null) leader = "";
         leaderLabel = ItemInfo.person(leader, r.getString("display_name"));
@@ -50,7 +55,8 @@ final class AuctionItem extends ItemInfo {
                 reserveState,
                 description,
                 "" + version,
-                leaderLabel);
+                leaderLabel,
+                ""+durationSeconds,""+scheduledAt,""+extendWindow,""+extendSeconds);
     }
 
     void checkBid(String bidder, long amount, long now) {

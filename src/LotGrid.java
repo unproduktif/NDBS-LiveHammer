@@ -8,8 +8,8 @@ import javax.swing.border.*;
 
 /** Katalog berurutan berdasarkan ID; Swing hanya melukis kartu yang terlihat. */
 final class LotGrid extends JList<String> {
-    private static final int MIN_SIDE = 184;
-    private static final int CARD_MARGIN = 4;
+    private static final int MIN_SIDE = 210;
+    private static final int CARD_MARGIN = 6;
     private final DefaultListModel<String> ids = new DefaultListModel<>();
     private final AuctionWindow room;
 
@@ -20,7 +20,7 @@ final class LotGrid extends JList<String> {
         setVisibleRowCount(-1);
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         setFixedCellWidth(MIN_SIDE);
-        setFixedCellHeight(MIN_SIDE);
+        setFixedCellHeight(240);
         setBackground(LiveHammerStyle.PAPER);
         setCellRenderer(new Card());
         getAccessibleContext().setAccessibleName("Kartu barang lelang");
@@ -29,11 +29,11 @@ final class LotGrid extends JList<String> {
 
     void fitWidth(int width) {
         if (width <= 0) return;
-        int columns = Math.max(1, Math.min(3, width / MIN_SIDE));
+        int columns = width >= 790 ? 3 : width >= 440 ? 2 : 1;
         int side = width / columns;
         if (side != getFixedCellWidth()) {
             setFixedCellWidth(side);
-            setFixedCellHeight(side);
+            setFixedCellHeight(Math.max(230, Math.min(320, side + 20)));
         }
     }
 
@@ -135,7 +135,7 @@ final class LotGrid extends JList<String> {
         private final Border selectedEdge = BorderFactory.createLineBorder(LiveHammerStyle.BLUE, 2);
         private final Border plainEdge =
                 BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(new Color(0xCFD9E2)),
+                        BorderFactory.createLineBorder(LiveHammerStyle.LINE),
                         new EmptyBorder(1, 1, 1, 1));
 
         Card() {
@@ -146,7 +146,7 @@ final class LotGrid extends JList<String> {
             tile.setBackground(Color.WHITE);
             JPanel header = new JPanel(new BorderLayout());
             header.setOpaque(false);
-            header.setBorder(new EmptyBorder(3, 8, 3, 8));
+            header.setBorder(new EmptyBorder(8, 10, 6, 10));
             number.setFont(number.getFont().deriveFont(Font.BOLD, 12f));
             time.setFont(number.getFont());
             header.add(number);
@@ -165,8 +165,10 @@ final class LotGrid extends JList<String> {
             JPanel info = new JPanel();
             info.setLayout(new BoxLayout(info, BoxLayout.Y_AXIS));
             info.setOpaque(false);
-            info.setBorder(new EmptyBorder(4, 8, 5, 8));
-            price.setFont(price.getFont().deriveFont(Font.BOLD, 16f));
+            info.setBorder(new EmptyBorder(8, 10, 10, 10));
+            price.setFont(price.getFont().deriveFont(Font.BOLD, 18f));
+            price.setForeground(LiveHammerStyle.INK);
+            name.setFont(name.getFont().deriveFont(Font.BOLD,13f));
             status.setFont(number.getFont());
             position.setFont(position.getFont().deriveFont(12f));
             for (JLabel label : new JLabel[] {name, price, status, position}) {

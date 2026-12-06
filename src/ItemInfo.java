@@ -17,7 +17,8 @@ public class ItemInfo {
             description = "";
     public static final long MAX_MONEY = 999_999_999_999L;
     public long price, startPrice, increment, nextMin, version;
-    public int remaining, bidCount;
+    public int remaining, bidCount, durationSeconds=45, extendWindow=10, extendSeconds=10;
+    public long scheduledAt, reservePrice;
 
     public static ItemInfo parse(String s) {
         String[] f = s.split(";", -1);
@@ -38,6 +39,7 @@ public class ItemInfo {
         i.description = f[13];
         i.version = Long.parseLong(f[14]);
         i.leaderLabel = f.length > 15 ? f[15] : i.leader;
+        if(f.length>19){i.durationSeconds=Integer.parseInt(f[16]);i.scheduledAt=Long.parseLong(f[17]);i.extendWindow=Integer.parseInt(f[18]);i.extendSeconds=Integer.parseInt(f[19]);}
         return i;
     }
 

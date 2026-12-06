@@ -118,6 +118,11 @@ public final class LiveHammerServer {
 
     private synchronized void tick() throws SQLException {
         long now = System.currentTimeMillis();
+        for (AuctionItem i : store.due(now)) {
+            store.start(i,now);
+            publish(store.item(i.id));
+            broadcast("LOG|["+i.id+"] Lelang terjadwal dimulai.");
+        }
         for (AuctionItem i : store.items(true)) {
             if (i.deadline <= now) {
                 hammer(i);
@@ -195,6 +200,7 @@ public final class LiveHammerServer {
             account = credentials.account();
         }
         synchronized (this) {
+            if(!admin && store.blocked(account.id())) throw new IllegalArgumentException("Akun diblokir oleh admin.");
             for (Client other : clients)
                 if (other.account.id() == account.id()) {
                     c.send(
@@ -211,6 +217,7 @@ public final class LiveHammerServer {
             for (AuctionItem i : store.items(false))
                 catalog.add(i.serialize(System.currentTimeMillis()));
             c.send("MINE|" + store.mine(c.account.id()));
+            if(!admin) c.send("FAVORITES|"+store.favorites(c.account.id()));
             c.send("CATALOG|" + catalog);
             online();
         }
@@ -218,7 +225,49 @@ public final class LiveHammerServer {
 
     private synchronized void command(Client c, String[] p) throws SQLException {
         if (!clients.contains(c)) throw new IllegalArgumentException("Login diperlukan.");
+        if (!c.admin && store.blocked(c.account.id())) throw new IllegalArgumentException("Akun diblokir.");
         switch (p[0]) {
+            case "EDIT_INFO" -> {
+                c.requireAdmin(); AuctionItem i=store.item(p[1]);
+                if(!i.status.equals("UPCOMING")) throw new IllegalArgumentException("Hanya barang belum dibuka yang dapat diedit.");
+                c.send("EDIT_INFO|"+i.serialize(System.currentTimeMillis())+"|"+i.reserve);
+            }
+            case "EDIT_ITEM" -> {
+                c.requireAdmin(); if(p.length!=15) throw new IllegalArgumentException("Data edit tidak lengkap.");
+                AuctionItem i=store.item(p[1]);long version=Long.parseLong(p[2]);
+                String name=text(p[3],120),cat=text(p[4],60),cond=text(p[5],60),desc=ItemInfo.clean(p[9]);
+                long start=ItemInfo.parseMoney(p[6]),inc=ItemInfo.parseMoney(p[7]),reserve=ItemInfo.parseMoney(p[8]);
+                int duration=Integer.parseInt(p[10]),window=Integer.parseInt(p[12]),extension=Integer.parseInt(p[13]);long schedule=Long.parseLong(p[11]);
+                if(start==0||inc==0||(reserve!=0&&reserve<start)||duration<10||duration>3600||desc.length()>1500||window<0||window>300||extension<0||extension>300||(window==0)!=(extension==0)||schedule<0||(schedule!=0&&schedule<=System.currentTimeMillis())) throw new IllegalArgumentException("Periksa harga, durasi, jadwal masa depan, dan anti-sniping (0/0 untuk nonaktif, 1–300 detik untuk aktif).");
+                String photo=p[14];if(!photo.equals("KEEP")&&(photo.length()>600000||!photo.isEmpty()&&ImageUtil.base64ToImage(photo)==null))throw new IllegalArgumentException("Foto tidak valid.");
+                store.edit(i,version,name,cat,cond,desc,start,inc,reserve,duration,schedule,window,extension,photo);
+                publish(store.item(i.id));if(!photo.equals("KEEP"))broadcast("PHOTO_CHANGED|"+i.id);c.send("OK|Barang berhasil diperbarui.");
+            }
+            case "REMOVE_ITEM" -> {
+                c.requireAdmin();AuctionItem i=store.item(p[1]);store.remove(i,Long.parseLong(p[2]));
+                broadcast("REMOVED|"+i.id);c.send("OK|Barang dihapus dari katalog.");
+            }
+            case "FAVORITE" -> {
+                if(c.admin) throw new IllegalArgumentException("Khusus peserta.");
+                if(!p[2].equals("1")&&!p[2].equals("0")) throw new IllegalArgumentException("Nilai favorit tidak valid.");
+                store.favorite(c.account.id(),p[1],p[2].equals("1"));c.send("FAVORITES|"+store.favorites(c.account.id()));
+            }
+            case "PROFILE" -> {if(c.admin)throw new IllegalArgumentException("Khusus peserta.");c.send("PROFILE|"+c.account.name()+"|"+c.account.display());}
+            case "UPDATE_PROFILE" -> {
+                if(c.admin)throw new IllegalArgumentException("Khusus peserta.");String display=text(p[1],64);store.updateDisplay(c.account.id(),display);c.account=new AuctionStore.Account(c.account.id(),c.account.name(),display);
+                for(AuctionItem i:store.items(false))if(i.leader.equals(c.account.name()))publish(i);
+                c.send("PROFILE_UPDATED|"+c.account.label()+"|"+display);c.send("OK|Profil berhasil disimpan.");
+            }
+            case "MY_HISTORY" -> { if(c.admin) throw new IllegalArgumentException("Khusus peserta.");c.send("MY_HISTORY|"+store.personal(c.account.id())); }
+            case "PRICE_CHART" -> c.send("PRICE_CHART|"+p[1]+"|"+store.prices(p[1]));
+            case "USERS" -> {c.requireAdmin();c.send("USERS|"+store.users());}
+            case "BLOCK_USER" -> {
+                c.requireAdmin();long id=Long.parseLong(p[1]);
+                if(!p[2].equals("1")&&!p[2].equals("0")) throw new IllegalArgumentException("Status tidak valid.");
+                boolean block=p[2].equals("1");store.block(id,block);
+                if(block) for(Client other:new ArrayList<>(clients)) if(!other.admin&&other.account.id()==id){clients.remove(other);other.disconnect();}
+                online();c.send("USERS|"+store.users());c.send("OK|Status akun diperbarui.");
+            }
             case "PING" -> c.send("PONG");
             case "DETAIL", "HISTORY" -> {
                 store.item(p[1]);
@@ -235,6 +284,7 @@ public final class LiveHammerServer {
                 String request = UUID.fromString(p[10]).toString();
                 String previous = store.addedItem(request);
                 if (!previous.isEmpty()) {
+                    store.item(previous);
                     c.send("ADDED|" + previous);
                     return;
                 }
@@ -296,7 +346,7 @@ public final class LiveHammerServer {
                                 + "|"
                                 + c.account.name());
                 if (updated.deadline > i.deadline)
-                    broadcast("LOG|[" + i.id + "] Anti-sniping: +10 detik.");
+                    broadcast("LOG|[" + i.id + "] Anti-sniping: +"+i.extendSeconds+" detik.");
             }
             default -> throw new IllegalArgumentException("Perintah tidak dikenal.");
         }

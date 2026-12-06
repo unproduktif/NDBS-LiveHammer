@@ -34,13 +34,15 @@ public class PhotoPanel extends JComponent {
         ImageUtil.hints(g);
         int w = getWidth(), h = getHeight();
 
-        g.setClip(new RoundRectangle2D.Float(0, 0, w, h, arc, arc));
-        g.setColor(new Color(10, 13, 20));
+        Shape oldClip=g.getClip();
+        g.clip(new RoundRectangle2D.Float(0, 0, w, h, arc, arc));
+        g.setColor(new Color(0xE2E8F0));
         g.fillRect(0, 0, w, h);
         if (image != null) ImageUtil.paintCover(g, image, 0, 0, w, h);
+        else {g.setColor(LiveHammerStyle.MUTED);String text="Belum ada foto";FontMetrics fm=g.getFontMetrics();g.drawString(text,(w-fm.stringWidth(text))/2,h/2);}
         g.setPaint(new GradientPaint(0, h * 0.55f, new Color(0, 0, 0, 0), 0, h, new Color(0, 0, 0, 160)));
-        g.fillRect(0, 0, w, h);
-        g.setClip(null);
+        if(image!=null)g.fillRect(0, 0, w, h);
+        g.setClip(oldClip);
 
         if (!badge.isEmpty()) {
             g.setFont(new Font("Segoe UI", Font.BOLD, 12));

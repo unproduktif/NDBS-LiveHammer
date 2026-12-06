@@ -45,10 +45,12 @@ public final class AdminAuctionGUI extends AuctionWindow {
         LiveHammerStyle.primary(start);
         LiveHammerStyle.primary(add);
         close.setForeground(LiveHammerStyle.RED);
+        actions.setLayout(new GridLayout(0,1,0,5));
         actions.add(start);
         actions.add(close);
-        actions.add(button("Ekspor CSV", this::export));
-        form.setBorder(new EmptyBorder(12, 14, 12, 14));
+        actions.add(button("Laporan / CSV", this::export));
+        form.setBackground(Color.WHITE);
+        form.setBorder(new EmptyBorder(14, 16, 14, 16));
         description.setLineWrap(true);
         description.setWrapStyleWord(true);
         int r = 0;
@@ -76,8 +78,12 @@ public final class AdminAuctionGUI extends AuctionWindow {
         row(r, "", add);
         JPanel wrapper = new JPanel(new BorderLayout());
         wrapper.add(form, BorderLayout.NORTH);
-        tabs.addTab("+ Tambah barang", new JScrollPane(wrapper));
+        wrapper.setBackground(Color.WHITE);
+        JPanel formPage=new JPanel(new BorderLayout(0,8));formPage.setBackground(Color.WHITE);formPage.setBorder(new EmptyBorder(12,12,12,12));
+        JPanel formHeader=new JPanel(new BorderLayout());formHeader.setOpaque(false);formHeader.add(label("Tambah barang baru",20),BorderLayout.NORTH);formHeader.add(LiveHammerStyle.muted("Lengkapi informasi dan aturan pelelangan."),BorderLayout.SOUTH);formPage.add(formHeader,BorderLayout.NORTH);formPage.add(wrapper);
+        JScrollPane formScroll=new JScrollPane(formPage);LiveHammerStyle.scroll(formScroll);tabs.addTab("+ Tambah barang",formScroll);
         resetPhoto();
+        installExtras(true,this::export);
     }
 
     private void row(int r, String label, JComponent c) {
@@ -85,11 +91,12 @@ public final class AdminAuctionGUI extends AuctionWindow {
         g.gridy = r;
         g.gridx = 0;
         g.anchor = GridBagConstraints.WEST;
-        g.insets = new Insets(4, 2, 4, 8);
+        g.gridy = r*2;
+        g.insets = new Insets(5, 2, 3, 2);
         JLabel caption = new JLabel(label);
         caption.setLabelFor(c);
         form.add(caption, g);
-        g.gridx = 1;
+        g.gridy = r*2+1;
         g.weightx = 1;
         g.fill = GridBagConstraints.HORIZONTAL;
         form.add(c, g);

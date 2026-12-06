@@ -47,6 +47,13 @@ final class AuctionStore implements AutoCloseable {
             s.execute("CREATE INDEX IF NOT EXISTS bids_user_item ON bids(user_id,item_id)");
             s.execute("CREATE INDEX IF NOT EXISTS items_live ON auction_items(status,deadline)");
         }
+        try (Statement s = db.createStatement()) {
+            s.execute("CREATE TABLE IF NOT EXISTS wishlist(user_id INTEGER NOT NULL REFERENCES users(id),item_id TEXT NOT NULL REFERENCES auction_items(id),PRIMARY KEY(user_id,item_id))");
+        }
+        addColumn("auction_items", "scheduled_at", "INTEGER NOT NULL DEFAULT 0");
+        addColumn("auction_items", "extend_window", "INTEGER NOT NULL DEFAULT 10");
+        addColumn("auction_items", "extend_seconds", "INTEGER NOT NULL DEFAULT 10");
+        addColumn("users", "blocked", "INTEGER NOT NULL DEFAULT 0");
         // Tambah satu kolom; ID, salt, hash dan relasi bid milik akun lama tetap sama.
         if (scalar("SELECT name FROM pragma_table_info('users') WHERE name='display_name'")
                 .isEmpty()) {
@@ -58,6 +65,11 @@ final class AuctionStore implements AutoCloseable {
                         update("UPDATE users SET display_name=name");
                     });
         }
+    }
+
+    private void addColumn(String table, String col, String type) throws SQLException {
+        if (scalar("SELECT name FROM pragma_table_info('"+table+"') WHERE name=?",col).isEmpty())
+            update("ALTER TABLE "+table+" ADD COLUMN "+col+" "+type);
     }
 
     interface Change {
@@ -98,7 +110,7 @@ final class AuctionStore implements AutoCloseable {
 
     List<AuctionItem> items(boolean liveOnly) throws SQLException {
         List<AuctionItem> items = new ArrayList<>();
-        String where = liveOnly ? "WHERE a.status='LIVE' " : "";
+        String where = liveOnly ? "WHERE a.status='LIVE' " : "WHERE a.status<>'DELETED' ";
         try (PreparedStatement p = prepare(SELECT + where + "ORDER BY a.rowid");
                 ResultSet r = p.executeQuery()) {
             while (r.next()) items.add(new AuctionItem(r));
@@ -107,7 +119,7 @@ final class AuctionStore implements AutoCloseable {
     }
 
     AuctionItem item(String id) throws SQLException {
-        try (PreparedStatement p = prepare(SELECT + "WHERE a.id=?", id);
+        try (PreparedStatement p = prepare(SELECT + "WHERE a.id=? AND a.status<>'DELETED'", id);
                 ResultSet r = p.executeQuery()) {
             if (!r.next()) throw new IllegalArgumentException("Barang tidak ditemukan.");
             return new AuctionItem(r);
@@ -209,7 +221,7 @@ final class AuctionStore implements AutoCloseable {
         if (!i.status.equals("UPCOMING"))
             throw new IllegalArgumentException("Barang sudah pernah dibuka.");
         update(
-                "UPDATE auction_items SET status='LIVE',deadline=?,version=version+1 WHERE id=?",
+                "UPDATE auction_items SET status='LIVE',deadline=?,scheduled_at=0,version=version+1 WHERE id=?",
                 now + i.duration * 1000L,
                 i.id);
     }
@@ -229,7 +241,7 @@ final class AuctionStore implements AutoCloseable {
 
     void bid(AuctionItem i, Account a, long amount, long now) throws SQLException {
         i.checkBid(a.name(), amount, now);
-        long deadline = i.deadline - now <= 10000 ? i.deadline + 10000 : i.deadline;
+        long deadline = i.extendWindow > 0 && i.deadline - now <= i.extendWindow * 1000L ? i.deadline + i.extendSeconds * 1000L : i.deadline;
         transaction(
                 () -> {
                     update(
@@ -284,6 +296,76 @@ final class AuctionStore implements AutoCloseable {
                 user);
     }
 
+    private void upcoming(AuctionItem i, long version) {
+        if (!i.status.equals("UPCOMING") || i.version != version)
+            throw new IllegalArgumentException("Barang berubah atau sudah dibuka. Muat ulang.");
+    }
+    void edit(AuctionItem i,long version,String name,String cat,String cond,String desc,long start,long inc,long reserve,int duration,long schedule,int window,int extension,String photo) throws SQLException {
+        upcoming(i,version);
+        transaction(()->{
+            update("UPDATE auction_items SET name=?,category=?,item_condition=?,description=?,start_price=?,price=?,increment=?,reserve=?,duration=?,scheduled_at=?,extend_window=?,extend_seconds=?,version=version+1 WHERE id=?",name,cat,cond,desc,start,start,inc,reserve,duration,schedule,window,extension,i.id);
+            if(!photo.equals("KEEP")){
+                update("DELETE FROM item_images WHERE item_id=?",i.id);
+                if(!photo.isEmpty())update("INSERT INTO item_images VALUES(?,?)",i.id,photo);
+            }
+        });
+    }
+    void remove(AuctionItem i,long version) throws SQLException {
+        upcoming(i,version);
+        transaction(()->{
+            update("DELETE FROM wishlist WHERE item_id=?",i.id);
+            update("UPDATE auction_items SET status='DELETED',scheduled_at=0,version=version+1 WHERE id=?",i.id);
+        });
+    }
+    List<AuctionItem> due(long now) throws SQLException {
+        List<AuctionItem> result=new ArrayList<>();
+        try(PreparedStatement p=prepare(SELECT+"WHERE a.status='UPCOMING' AND a.scheduled_at>0 AND a.scheduled_at<=?",now);ResultSet r=p.executeQuery()){
+            while(r.next()) result.add(new AuctionItem(r));
+        }
+        return result;
+    }
+    void updateDisplay(long id,String display) throws SQLException {
+        transaction(()->{update("UPDATE users SET display_name=? WHERE id=?",display,id);update("UPDATE auction_items SET version=version+1 WHERE leader_id=?",id);});
+    }
+    boolean blocked(long id) throws SQLException { return "1".equals(scalar("SELECT blocked FROM users WHERE id=?",id)); }
+    void block(long id,boolean value) throws SQLException {
+        if(scalar("SELECT name FROM users WHERE id=?",id).isEmpty()) throw new IllegalArgumentException("Akun tidak ditemukan.");
+        update("UPDATE users SET blocked=? WHERE id=?",value?1:0,id);
+    }
+    String favorites(long id) throws SQLException {
+        return scalar("SELECT coalesce(group_concat(item_id,','),'') FROM wishlist WHERE user_id=?",id);
+    }
+    void favorite(long user,String id,boolean add) throws SQLException {
+        item(id);
+        if(add) update("INSERT OR IGNORE INTO wishlist VALUES(?,?)",user,id);
+        else update("DELETE FROM wishlist WHERE user_id=? AND item_id=?",user,id);
+    }
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss").withZone(ZoneId.systemDefault());
+    String personal(long user) throws SQLException {
+        StringJoiner rows=new StringJoiner("#");
+        try(PreparedStatement p=prepare("SELECT a.id,a.name,b.amount,b.stamp,a.status,a.leader_id FROM bids b JOIN auction_items a ON a.id=b.item_id WHERE b.user_id=? ORDER BY b.stamp DESC,b.seq DESC LIMIT 500",user);ResultSet r=p.executeQuery()){
+            while(r.next()){
+                String status=r.getString(5);boolean lead=r.getLong(6)==user;
+                rows.add(String.join("~",r.getString(1),r.getString(2),DATE.format(Instant.ofEpochMilli(r.getLong(4))),""+r.getLong(3),status,lead?(status.equals("SOLD")?"Menang":status.equals("LIVE")?"Memimpin":"Tidak terjual"):"Tidak memimpin"));
+            }
+        }
+        return rows.toString();
+    }
+    String users() throws SQLException {
+        StringJoiner rows=new StringJoiner("#");
+        try(PreparedStatement p=prepare("SELECT u.id,u.name,u.display_name,u.blocked,(SELECT count(*) FROM bids b WHERE b.user_id=u.id) FROM users u ORDER BY u.id");ResultSet r=p.executeQuery()){
+            while(r.next()) rows.add(String.join("~",""+r.getLong(1),r.getString(2),r.getString(3),r.getInt(4)==1?"Diblokir":"Aktif",""+r.getLong(5)));
+        }
+        return rows.toString();
+    }
+    String prices(String id) throws SQLException {
+        AuctionItem i=item(id);Deque<String> rows=new ArrayDeque<>();
+        try(PreparedStatement p=prepare("SELECT seq,stamp,amount FROM bids WHERE item_id=? ORDER BY seq DESC LIMIT 500",id);ResultSet r=p.executeQuery()){
+            while(r.next()) rows.addFirst(r.getInt(1)+"~"+DATE.format(Instant.ofEpochMilli(r.getLong(2)))+"~"+r.getLong(3));
+        }
+        if(i.bidCount<=500) rows.addFirst("0~Harga awal~"+i.startPrice);
+        return String.join("#",rows);
+    }
     public void close() throws SQLException {
         db.close();
     }
