@@ -3,14 +3,14 @@ import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 
-/** Panel foto barang: sudut membulat, gradien bawah, dan badge status (mis. "LIVE"). */
+/** Foto detail ditampilkan utuh, dengan label status terpisah dari informasi harga. */
 public class PhotoPanel extends JComponent {
     private BufferedImage image;
     private String badge = "";
     private Color badgeColor = Color.GRAY;
     private final int arc;
 
-    public PhotoPanel() { this(18); }
+    public PhotoPanel() { this(4); }
 
     public PhotoPanel(int arc) {
         this.arc = arc;
@@ -36,22 +36,30 @@ public class PhotoPanel extends JComponent {
 
         Shape oldClip=g.getClip();
         g.clip(new RoundRectangle2D.Float(0, 0, w, h, arc, arc));
-        g.setColor(new Color(0xE2E8F0));
+        g.setColor(LiveHammerStyle.PAPER);
         g.fillRect(0, 0, w, h);
-        if (image != null) ImageUtil.paintCover(g, image, 0, 0, w, h);
-        else {g.setColor(LiveHammerStyle.MUTED);String text="Belum ada foto";FontMetrics fm=g.getFontMetrics();g.drawString(text,(w-fm.stringWidth(text))/2,h/2);}
-        g.setPaint(new GradientPaint(0, h * 0.55f, new Color(0, 0, 0, 0), 0, h, new Color(0, 0, 0, 160)));
-        if(image!=null)g.fillRect(0, 0, w, h);
+        if (image != null) {
+            double scale = Math.min((double) w / image.getWidth(), (double) h / image.getHeight());
+            int dw = (int) Math.round(image.getWidth() * scale), dh = (int) Math.round(image.getHeight() * scale);
+            g.drawImage(image, (w-dw)/2, (h-dh)/2, dw, dh, null);
+        } else {
+            String text = "Belum ada foto";
+            g.setFont(LiveHammerStyle.body(13));
+            g.setColor(LiveHammerStyle.MUTED);
+            Icon symbol = LiveHammerStyle.icon("camera");
+            if (symbol != null) symbol.paintIcon(this, g, (w-symbol.getIconWidth())/2, h/2-21);
+            g.drawString(text, (w-g.getFontMetrics().stringWidth(text))/2, h/2+16);
+        }
         g.setClip(oldClip);
 
         if (!badge.isEmpty()) {
-            g.setFont(new Font("Segoe UI", Font.BOLD, 12));
+            g.setFont(LiveHammerStyle.bold(12));
             FontMetrics fm = g.getFontMetrics();
             int bw = fm.stringWidth(badge) + 22, bh = 24;
             g.setColor(badgeColor);
-            g.fillRoundRect(12, 12, bw, bh, bh, bh);
+            g.fillRect(8, 8, bw, bh);
             g.setColor(Color.WHITE);
-            g.drawString(badge, 12 + 11, 12 + (bh - fm.getHeight()) / 2 + fm.getAscent());
+            g.drawString(badge, 19, 8 + (bh - fm.getHeight()) / 2 + fm.getAscent());
         }
         g.dispose();
     }

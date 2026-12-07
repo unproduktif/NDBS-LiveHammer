@@ -6,9 +6,9 @@ Aplikasi lelang desktop Java Swing. Jalankan **satu server**, satu jendela pelel
 
 1. Pasang **JDK 17 atau lebih baru** dan ekstensi **Extension Pack for Java**. Di VS Code pilih **File → Open Folder** dan buka folder proyek yang memuat `src`, `lib`, dan `README.md` ini.
 2. Buka **Run and Debug** (`Ctrl+Shift+D`). Pilih **LiveHammer: Server**, lalu klik ▶. Pada **Terminal**, ketik password admin untuk sesi server itu, lalu tekan Enter. Karakter password tidak ditampilkan. Tunggu tulisan `LiveHammer | TCP 7777 ... | UDP 9999 ...`. Biarkan server berjalan.
-3. Pada daftar yang sama pilih **LiveHammer: Admin**, klik ▶. Biarkan alamat `127.0.0.1` untuk satu laptop. Masukkan password dari langkah 2. Katalog baru masih kosong. Buka tab **+ Tambah barang**, isi formulir, lalu klik **Tambah ke katalog**. Pilih barang berstatus **Belum dibuka** dan klik **Buka lelang**.
-4. Pilih **LiveHammer: Bidder**, klik ▶. Peserta baru memilih **Daftar peserta**, mengisi nama akun unik, nama tampilan, dan password. Setelah berhasil, masuk dengan akun tersebut. **Akun dari versi sebelumnya langsung memilih Masuk.**
-5. Pilih barang berstatus **Berlangsung** dan klik nominal atau isi nominal sendiri. Untuk demo multi-barang, buka dua barang dari admin dan tawar pada keduanya. Untuk peserta tambahan, jalankan `BidderAuctionGUI` di terminal atau laptop lain.
+3. Pada daftar yang sama pilih **LiveHammer: Admin**, klik ▶. Untuk satu laptop, alamat server sudah terisi. Masukkan password dari langkah 2. Klik **Tambah barang pertama** atau tab **Tambah barang**, isi formulir, lalu klik **Tambah ke katalog**. Pilih barang berstatus **Belum dibuka** dan klik **Buka lelang**.
+4. Pilih **LiveHammer: Bidder**, klik ▶. Peserta baru memilih **Daftar peserta**, mengisi **Username** unik dan password. **Nama akun** adalah nama yang dilihat peserta lain dan boleh sama. Setelah mendaftar, masuk dengan username dan password. **Akun lama tetap memakai identitas login yang sama.**
+5. Pilih barang berstatus **Berlangsung**. Klik salah satu dari tiga nominal rupiah atau isi tawaran sendiri, periksa jumlahnya, lalu konfirmasi. Untuk demo multi-barang, buka dua barang dari admin dan tawar pada keduanya. Untuk peserta tambahan, jalankan `BidderAuctionGUI` di terminal atau laptop lain.
 
 Tidak memerlukan `.ps1`, Maven, atau instalasi SQLite terpisah. Driver JDBC sudah tersedia di `lib/`.
 
@@ -32,7 +32,7 @@ Jika server berjalan tanpa terminal interaktif, sediakan variabel lingkungan `LI
 
 ### Berbeda perangkat
 
-Sambungkan laptop ke jaringan yang sama. Gunakan **IPv4 laptop server** dari `ipconfig` di form klien, bukan `127.0.0.1`. Gunakan versi program yang sama. Izinkan Java pada jaringan privat: **TCP 7777** masuk ke server, dan **UDP dari port server 9999** menuju port dinamis klien. Jika UDP tidak sampai, klien memperkirakan hitung mundur dari informasi TCP terakhir; hanya server yang berhak menetapkan hasil.
+Sambungkan laptop ke jaringan yang sama. Di form klien klik **Ubah alamat server**, lalu isi **IPv4 laptop server** dari `ipconfig`, bukan `127.0.0.1`. Gunakan versi program yang sama. Izinkan Java pada jaringan privat: **TCP 7777** masuk ke server, dan **UDP dari port server 9999** menuju port dinamis klien. Jika UDP tidak sampai, klien memperkirakan hitung mundur dari informasi TCP terakhir; hanya server yang berhak menetapkan hasil.
 
 ### TLS untuk jaringan tidak tepercaya
 
@@ -61,7 +61,7 @@ TLS melindungi TCP; datagram timer tetap hanya berisi ID barang, sisa detik dan 
 | Lokasi | Isi |
 |---|---|
 | `src/` | Program server, database, jaringan, dan GUI. Tiga kelas utama bernama sama dengan konfigurasi Run di atas. |
-| `assets/icons/`, `assets/images/` | Ikon LiveHammer dan ilustrasi papan lelang untuk login. |
+| `assets/` | Monogram LiveHammer (`brand`), [Phosphor Icons](https://phosphoricons.com/) 2.1.1 (MIT, SVG dikonversi ke PNG), dan [IBM Plex Sans](https://github.com/IBM/plex) (OFL). Lisensi ikon dan huruf ada di folder masing-masing. Foto slideshow halaman masuk beserta [kredit dan lisensinya](assets/auction/CREDITS.md) ada di `auction/`. Foto arsip di `collection/` berasal dari koleksi CC0 Cleveland Museum of Art: [Sarong, 1917.26](https://www.clevelandart.org/art/1917.26), [Kala-mukha, 1975.104](https://www.clevelandart.org/art/1975.104), dan [Vase (Meiping) with Waves, 1980.186](https://www.clevelandart.org/art/1980.186). Seluruh aset tersedia lokal; foto ilustrasi tidak ditambahkan sebagai barang lelang. |
 | `lib/` | Driver `sqlite-jdbc-3.50.3.0.jar`. |
 | `data/livehammer.db` | Database lokal server untuk akun, barang, foto, bid, dan hasil. Database baru dibuat kosong, tanpa barang contoh. Data yang tersimpan dipakai kembali setelah restart. |
 | `exports/` | Lokasi awal **Ekspor CSV** di laptop admin. Lokasi lain bisa dipilih. |
@@ -69,10 +69,14 @@ TLS melindungi TCP; datagram timer tetap hanya berisi ID barang, sisa detik dan 
 
 Untuk memakai database demo terpisah, tambahkan `-Dhammer.db=data/demo.db` sebelum `-cp` pada server. Buka program **dari root proyek** agar aset dan data ditemukan dengan benar. Pada SQLite mode WAL, jangan pindahkan hanya `.db` ketika `-wal` masih berisi transaksi. Gunakan SQLite Backup API untuk salinan konsisten.
 
-- Nama akun baru: 3–32 karakter ASCII (huruf/angka, lalu boleh titik, `_`, `-`). Awalan `admin` dicadangkan. `budi.047` dan `BUDI.047` merupakan akun yang sama. Untuk akun lama, nama akun dan password tetap berlaku; ID lama dan relasi riwayat dipertahankan.
-- Nama tampilan boleh sama. `Budi (budi.047)` dan `Budi (budi.052)` berbeda pada riwayat dan hasil lelang. Akun aktif tidak bisa digunakan sekaligus di dua perangkat. Setelah menutup sesi lama, gunakan **Coba lagi**; jika koneksi lama putus mendadak, tunggu deteksi timeout.
+- **Username** dipakai untuk masuk. Boleh sesederhana `A`, `Li`, atau `Ayu Putri`. Gunakan 1–32 karakter, mulai dengan huruf Latin A–Z atau angka. Spasi, titik, `_`, dan `-` boleh digunakan setelah karakter pertama; tidak ada kombinasi wajib. Username harus unik tanpa membedakan huruf besar/kecil; awalan `admin` khusus pelelang.
+- **Nama akun** ditampilkan di ruang lelang dan boleh sama. Jika dikosongkan saat daftar, username digunakan sebagai nama. `Budi (budi.047)` dan `Budi (budi.052)` tetap dapat dibedakan pada riwayat dan hasil lelang. Akun aktif tidak bisa digunakan sekaligus di dua perangkat. Setelah menutup sesi lama, gunakan **Coba lagi**; jika koneksi lama putus mendadak, tunggu deteksi timeout.
 - Login salah tidak membuat akun baru. Password peserta disimpan sebagai hash bersalt. Penghitungan hash dilakukan di luar bagian yang mengunci transaksi bid.
+- **Bid pertama:** minimum adalah harga awal ditambah kenaikan minimum barang. Contoh: harga awal Rp100.000 dan kenaikan Rp5.000 berarti bid pertama minimal Rp105.000. Setelah ada bid sah, minimum dihitung dari harga tawaran tertinggi.
+- **Favorit saya:** pilih barang di katalog, lalu **Aktivitas saya → Simpan favorit**. Klik **Favorit saya** untuk melihat seluruh barang tersimpan. Pilih barang di katalog dan klik **Hapus dari favorit** untuk menghapusnya dari daftar akun tersebut.
 - Riwayat dibuka mulai dari **50 bid terbaru**. Pilih **Muat sebelumnya** untuk data yang lebih lama. Bid baru tetap masuk saat riwayat sedang dilihat.
+- **Jadwal lelang:** isi **Jadwal lokal** saat **Tambah barang** atau melalui **Kelola → Edit & jadwal**. Gunakan format `yyyy-MM-dd HH:mm` (detik `:ss` opsional), atau kosongkan untuk membuka manual. Pada 10 detik terakhir, kartu dan detail di layar pelelang serta penawar menampilkan hitung mundur. Server membuka lelang otomatis; setelah itu peserta bisa menawar. Jika server mati pada jam mulai, lelang hanya berjalan selama sisa waktu semula. Jika jam berakhir juga sudah lewat, barang langsung berstatus **Tidak terjual**.
+- **Blokir peserta:** semua bid lama akun ditandai **Didiskualifikasi** dan tetap terlihat di riwayat. Harga, jumlah bid sah, dan hasil lelang (termasuk yang sudah selesai) dihitung ulang. Tanpa bid sah yang mencapai harga cadangan, tidak ada pemenang. Mengaktifkan akun kembali hanya mengizinkan bid baru.
 
 ## Kesesuaian dengan [modul praktikum Pemrograman Internet](https://ramads.github.io/mk/prognet/)
 

@@ -12,12 +12,12 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 
 public final class AdminAuctionGUI extends AuctionWindow {
     private final JButton start = button("Buka lelang", this::startItem),
-            close = button("Ketuk palu", this::hammer);
+            close = button("Tutup lelang", this::hammer);
     private final JTextField name = new JTextField(),
             price = new JTextField("500000"),
             increment = new JTextField("50000"),
             reserve = new JTextField("0"),
-            duration = new JTextField("45");
+            duration = new JTextField("45"), schedule = new JTextField();
     private final JComboBox<String> category =
             new JComboBox<>(
                     new String[] {
@@ -34,6 +34,9 @@ public final class AdminAuctionGUI extends AuctionWindow {
     private final JTextArea description = new JTextArea(3, 18);
     private final JPanel form = new JPanel(new GridBagLayout());
     private final JButton add = button("Tambah ke katalog", this::submit);
+    private final JButton choosePhoto = button("Pilih foto…", this::pick),
+            photoUrl = button("URL…", this::url),
+            clearPhoto = button("Hapus", this::resetPhoto);
     private final PhotoPanel preview = new PhotoPanel();
     private final JLabel photoStatus = new JLabel("Foto opsional • maksimum 8 MB");
     private String photo = "";
@@ -45,34 +48,34 @@ public final class AdminAuctionGUI extends AuctionWindow {
         LiveHammerStyle.primary(start);
         LiveHammerStyle.primary(add);
         close.setForeground(LiveHammerStyle.RED);
-        actions.setLayout(new GridLayout(0,1,0,5));
+        actions.setLayout(new GridLayout(1,2,6,0));
         actions.add(start);
         actions.add(close);
-        actions.add(button("Laporan / CSV", this::export));
         form.setBackground(Color.WHITE);
         form.setBorder(new EmptyBorder(14, 16, 14, 16));
         description.setLineWrap(true);
         description.setWrapStyleWord(true);
         int r = 0;
+        section(r++, "Identitas barang");
         row(r++, "Nama", name);
         row(r++, "Kategori", category);
         row(r++, "Kondisi", condition);
+        row(r++, "Deskripsi", new JScrollPane(description));
+        section(r++, "Ketentuan lelang");
         row(r++, "Harga awal (Rp)", price);
         row(r++, "Kenaikan minimum (Rp)", increment);
         row(r++, "Cadangan (0 = tanpa)", reserve);
         row(r++, "Durasi (detik)", duration);
-        row(r++, "Deskripsi", new JScrollPane(description));
+        row(r++, AuctionExtras.SCHEDULE_LABEL, schedule);
+        section(r++, "Dokumentasi");
         preview.setPreferredSize(new Dimension(180, 100));
         row(r++, "Foto", preview);
-        JPanel choices = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
-        choices.add(button("File…", this::pick));
-        choices.add(button("URL…", this::url));
-        choices.add(
-                button(
-                        "Hapus",
-                        () -> {
-                            if (!uploading && !submitting) resetPhoto();
-                        }));
+        JPanel choices = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        choices.setOpaque(false);
+        choosePhoto.setIcon(LiveHammerStyle.icon("image"));
+        choices.add(choosePhoto);
+        choices.add(photoUrl);
+        choices.add(clearPhoto);
         row(r++, "Sumber", choices);
         row(r++, "", photoStatus);
         row(r, "", add);
@@ -80,10 +83,21 @@ public final class AdminAuctionGUI extends AuctionWindow {
         wrapper.add(form, BorderLayout.NORTH);
         wrapper.setBackground(Color.WHITE);
         JPanel formPage=new JPanel(new BorderLayout(0,8));formPage.setBackground(Color.WHITE);formPage.setBorder(new EmptyBorder(12,12,12,12));
-        JPanel formHeader=new JPanel(new BorderLayout());formHeader.setOpaque(false);formHeader.add(label("Tambah barang baru",20),BorderLayout.NORTH);formHeader.add(LiveHammerStyle.muted("Lengkapi informasi dan aturan pelelangan."),BorderLayout.SOUTH);formPage.add(formHeader,BorderLayout.NORTH);formPage.add(wrapper);
-        JScrollPane formScroll=new JScrollPane(formPage);LiveHammerStyle.scroll(formScroll);tabs.addTab("+ Tambah barang",formScroll);
+        JPanel formHeader=new JPanel(new BorderLayout(0,4));formHeader.setOpaque(false);formHeader.setBorder(new EmptyBorder(4,16,0,16));formHeader.add(LiveHammerStyle.headline("Tambah barang",24),BorderLayout.NORTH);formHeader.add(LiveHammerStyle.muted("Barang dapat dibuka untuk penawaran setelah disimpan."),BorderLayout.SOUTH);formPage.add(formHeader,BorderLayout.NORTH);formPage.add(wrapper);
+        JScrollPane formScroll=new JScrollPane(formPage);LiveHammerStyle.scroll(formScroll);tabs.addTab("Tambah barang",LiveHammerStyle.icon("plus-circle"),formScroll);
         resetPhoto();
         installExtras(true,this::export);
+    }
+
+    private void section(int r, String title) {
+        GridBagConstraints g = new GridBagConstraints();
+        g.gridx=0; g.gridy=r*2; g.weightx=1; g.fill=GridBagConstraints.HORIZONTAL;
+        g.insets=new Insets(10,2,4,2);
+        JLabel heading = LiveHammerStyle.headline(title, 16);
+        heading.setForeground(LiveHammerStyle.ACCENT);
+        heading.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0,0,1,0,LiveHammerStyle.LINE),new EmptyBorder(0,0,5,0)));
+        form.add(heading,g);
     }
 
     private void row(int r, String label, JComponent c) {
@@ -104,8 +118,9 @@ public final class AdminAuctionGUI extends AuctionWindow {
 
     private void resetPhoto() {
         photo = "";
-        preview.setImage(ImageUtil.placeholder("Foto Barang", "Opsional", 400, 180));
+        preview.setImage(null);
         photoStatus.setText("Foto opsional • maksimum 8 MB");
+        clearPhoto.setEnabled(false);
     }
 
     private void pick() {
@@ -164,7 +179,7 @@ public final class AdminAuctionGUI extends AuctionWindow {
         if (JOptionPane.showConfirmDialog(
                         this,
                         "Tutup " + i.id + " — " + i.name + "?",
-                        "Ketuk palu",
+                        "Tutup lelang",
                         JOptionPane.YES_NO_OPTION)
                 == JOptionPane.YES_OPTION) send("CLOSE_ITEM|" + i.id);
     }
@@ -199,7 +214,11 @@ public final class AdminAuctionGUI extends AuctionWindow {
                             "" + dur,
                             desc,
                             photo);
+            long when = AuctionExtras.parseSchedule(schedule.getText());
+            if (when != 0) payload += "|" + when;
             if (!payload.equals(lastSubmission)) {
+                if (when != 0 && when <= System.currentTimeMillis())
+                    throw new IllegalArgumentException("Jadwal harus di masa depan.");
                 requestId = UUID.randomUUID().toString();
                 lastSubmission = payload;
             }
@@ -213,7 +232,7 @@ public final class AdminAuctionGUI extends AuctionWindow {
     private void lockForm() {
         for (JComponent c :
                 new JComponent[] {
-                    name, category, condition, description, price, increment, reserve, duration
+                     name, category, condition, description, price, increment, reserve, duration, schedule
                 }) c.setEnabled(!submitting);
         refreshActions();
     }
@@ -223,6 +242,9 @@ public final class AdminAuctionGUI extends AuctionWindow {
         start.setEnabled(ready && i != null && "UPCOMING".equals(i.status));
         close.setEnabled(ready && i != null && i.isLive() && seconds(i) > 0);
         add.setEnabled(ready && !submitting && !uploading);
+        choosePhoto.setEnabled(!submitting && !uploading);
+        photoUrl.setEnabled(choosePhoto.isEnabled());
+        clearPhoto.setEnabled(choosePhoto.isEnabled() && !photo.isEmpty());
     }
 
     void extra(String[] p) {
@@ -231,6 +253,7 @@ public final class AdminAuctionGUI extends AuctionWindow {
             requestId = "";
             name.setText("");
             description.setText("");
+            schedule.setText("");
             resetPhoto();
             note("Barang " + p[1] + " tersimpan.");
             tabs.setSelectedIndex(0);

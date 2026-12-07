@@ -100,41 +100,25 @@ public final class ImageUtil {
         }
     }
 
-    /** Ilustrasi papan penawar untuk barang tanpa foto; tetap terbaca saat dipotong ke tengah. */
-    public static BufferedImage placeholder(String name, String category, int w, int h) {
+    /** Label inventaris untuk barang yang belum memiliki foto. */
+    public static BufferedImage placeholder(String reference, String category, int w, int h) {
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         hints(g);
-        g.setColor(LiveHammerStyle.INK);
+        g.setColor(LiveHammerStyle.STONE);
         g.fillRect(0, 0, w, h);
-        int d = Math.min(w, h) / 2, x = w * 3 / 4, y = h / 2;
-        g.setColor(new Color(0x49677F));
-        g.drawOval(x - d, y - d, 2 * d, 2 * d);
-        g.setFont(new Font("Segoe UI", Font.BOLD, Math.max(12, h / 12)));
-        g.setColor(LiveHammerStyle.PAPER);
-        g.drawString(category == null ? "" : category, w / 16, y);
-        g.setFont(g.getFont().deriveFont(Font.PLAIN, Math.max(11, h / 17f)));
-        g.drawString("Foto belum tersedia", w / 16, y + h / 10);
-        g.rotate(-0.18, x, y);
-        g.setColor(LiveHammerStyle.PAPER);
-        g.fillRoundRect(x - d / 15, y, d / 7, d, d / 12, d / 12);
-        g.fillRoundRect(x - d / 2, y - d / 3, d, 2 * d / 3, d / 4, d / 4);
-        g.setColor(LiveHammerStyle.BLUE);
-        g.setFont(new Font("Segoe UI", Font.BOLD, d / 3));
-        String letters = initials(name);
-        g.drawString(letters, x - g.getFontMetrics().stringWidth(letters) / 2, y + d / 9);
+        int x = w / 10, y = h / 2;
+        g.setColor(LiveHammerStyle.MUTED);
+        g.setFont(LiveHammerStyle.body(Math.max(12, h / 13)));
+        g.drawString(category == null ? "" : category, x, y - h / 9);
+        g.setFont(LiveHammerStyle.bold(Math.max(18, h / 5)));
+        g.setColor(LiveHammerStyle.INK);
+        g.drawString(reference, x, y + h / 11);
+        g.setFont(LiveHammerStyle.body(Math.max(12, h / 13)));
+        g.setColor(LiveHammerStyle.MUTED);
+        g.drawString("Foto belum tersedia", x, y + h / 4);
         g.dispose();
         return img;
-    }
-
-    private static String initials(String name) {
-        StringBuilder sb = new StringBuilder();
-        for (String w : name.trim().split("\\s+")) {
-            if (sb.length() >= 2) break;
-            if (!w.isEmpty() && Character.isLetterOrDigit(w.charAt(0)))
-                sb.append(Character.toUpperCase(w.charAt(0)));
-        }
-        return sb.length() == 0 ? "?" : sb.toString();
     }
 
     /** Lukis gambar memenuhi area (crop tengah, seperti CSS object-fit: cover). */

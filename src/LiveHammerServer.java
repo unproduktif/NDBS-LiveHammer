@@ -119,9 +119,11 @@ public final class LiveHammerServer {
     private synchronized void tick() throws SQLException {
         long now = System.currentTimeMillis();
         for (AuctionItem i : store.due(now)) {
-            store.start(i,now);
-            publish(store.item(i.id));
-            broadcast("LOG|["+i.id+"] Lelang terjadwal dimulai.");
+            store.start(i, now);
+            AuctionItem updated = store.item(i.id);
+            publish(updated);
+            broadcast("LOG|[" + i.id + "] " + (updated.isLive()
+                    ? "Lelang terjadwal dimulai." : "Jadwal sudah berakhir; barang tidak terjual."));
         }
         for (AuctionItem i : store.items(true)) {
             if (i.deadline <= now) {
@@ -154,19 +156,16 @@ public final class LiveHammerServer {
             throw new IllegalArgumentException("Data akun tidak lengkap.");
         String name = text(p[1], 64);
         if (!name.equals(p[1].trim()))
-            throw new IllegalArgumentException("Nama akun mengandung pemisah yang tidak didukung.");
+            throw new IllegalArgumentException("Username mengandung pemisah yang tidak didukung.");
         String pass =
                 new String(Base64.getDecoder().decode(p[p.length - 1]), StandardCharsets.UTF_8);
         if (register) {
-            if (!name.matches("[A-Za-z0-9][A-Za-z0-9._-]{2,31}")
-                    || name.toUpperCase(Locale.ROOT).startsWith("ADMIN"))
+            String nameError = ItemInfo.usernameError(name);
+            if (nameError != null) throw new IllegalArgumentException(nameError);
+            String display = p[2].isBlank() ? name : text(p[2], 64);
+            if (!p[2].isBlank() && !display.equals(p[2].trim()))
                 throw new IllegalArgumentException(
-                        "Nama akun: 3–32 huruf Latin, angka, titik, garis bawah atau tanda hubung;"
-                                + " awalan admin dicadangkan.");
-            String display = text(p[2], 64);
-            if (!display.equals(p[2].trim()))
-                throw new IllegalArgumentException(
-                        "Nama tampilan mengandung pemisah yang tidak didukung.");
+                        "Nama akun mengandung pemisah yang tidak didukung.");
             if (pass.length() < 6 || pass.length() > 128)
                 throw new IllegalArgumentException("Password peserta harus 6–128 karakter.");
             byte[] salt = new byte[16];
@@ -174,6 +173,7 @@ public final class LiveHammerServer {
             byte[] secret = AuctionStore.hash(pass, salt);
             synchronized (this) {
                 store.register(name, display, salt, secret);
+                for (Client other : clients) if (other.admin) other.send("USERS_CHANGED");
             }
             c.send("REGISTERED|" + name);
             return;
@@ -193,7 +193,7 @@ public final class LiveHammerServer {
             }
             if (credentials == null)
                 throw new IllegalArgumentException(
-                        "Akun belum terdaftar. Periksa nama akun atau pilih Daftar peserta.");
+                        "Akun belum terdaftar. Periksa username atau pilih Daftar peserta.");
             // Hash password berjalan di thread klien tanpa memblokir timer atau transaksi bid.
             if (!credentials.matches(pass))
                 throw new IllegalArgumentException("Password peserta salah.");
@@ -256,6 +256,7 @@ public final class LiveHammerServer {
             case "UPDATE_PROFILE" -> {
                 if(c.admin)throw new IllegalArgumentException("Khusus peserta.");String display=text(p[1],64);store.updateDisplay(c.account.id(),display);c.account=new AuctionStore.Account(c.account.id(),c.account.name(),display);
                 for(AuctionItem i:store.items(false))if(i.leader.equals(c.account.name()))publish(i);
+                broadcast("BIDDER_LABEL|" + c.account.id() + "|" + c.account.label());
                 c.send("PROFILE_UPDATED|"+c.account.label()+"|"+display);c.send("OK|Profil berhasil disimpan.");
             }
             case "MY_HISTORY" -> { if(c.admin) throw new IllegalArgumentException("Khusus peserta.");c.send("MY_HISTORY|"+store.personal(c.account.id())); }
@@ -264,8 +265,11 @@ public final class LiveHammerServer {
             case "BLOCK_USER" -> {
                 c.requireAdmin();long id=Long.parseLong(p[1]);
                 if(!p[2].equals("1")&&!p[2].equals("0")) throw new IllegalArgumentException("Status tidak valid.");
-                boolean block=p[2].equals("1");store.block(id,block);
+                boolean block=p[2].equals("1");
+                List<String> revised = store.block(id, block);
                 if(block) for(Client other:new ArrayList<>(clients)) if(!other.admin&&other.account.id()==id){clients.remove(other);other.disconnect();}
+                for (String lot : revised) publish(store.item(lot));
+                if (!revised.isEmpty()) broadcast("BIDS_DISQUALIFIED|" + id);
                 online();c.send("USERS|"+store.users());c.send("OK|Status akun diperbarui.");
             }
             case "PING" -> c.send("PONG");
@@ -279,9 +283,9 @@ public final class LiveHammerServer {
                     c.send("OLDER|" + p[1] + "|" + store.history(p[1], Long.parseLong(p[2])));
             case "ADD_ITEM" -> {
                 c.requireAdmin();
-                if (p.length != 11)
+                if (p.length != 11 && p.length != 12)
                     throw new IllegalArgumentException("Data barang tidak lengkap.");
-                String request = UUID.fromString(p[10]).toString();
+                String request = UUID.fromString(p[p.length-1]).toString();
                 String previous = store.addedItem(request);
                 if (!previous.isEmpty()) {
                     store.item(previous);
@@ -296,6 +300,9 @@ public final class LiveHammerServer {
                         inc = ItemInfo.parseMoney(p[5]),
                         reserve = ItemInfo.parseMoney(p[6]);
                 int dur = Integer.parseInt(p[7]);
+                long schedule = p.length == 12 ? Long.parseLong(p[10]) : 0;
+                if (schedule != 0 && schedule <= System.currentTimeMillis())
+                    throw new IllegalArgumentException("Jadwal harus di masa depan.");
                 if (start == 0
                         || inc == 0
                         || reserve != 0 && reserve < start
@@ -313,7 +320,7 @@ public final class LiveHammerServer {
                         () -> {
                             id[0] =
                                     store.add(
-                                            name, cat, cond, desc, start, inc, reserve, dur, p[9]);
+                                             name, cat, cond, desc, start, inc, reserve, dur, p[9], schedule);
                             store.recordAdd(request, id[0]);
                         });
                 publish(store.item(id[0]));
@@ -333,16 +340,16 @@ public final class LiveHammerServer {
                 AuctionItem i = store.item(p[1]);
                 long now = System.currentTimeMillis(), amount = ItemInfo.parseMoney(p[2]);
                 if (i.isLive() && i.deadline <= now) hammer(i);
-                store.bid(i, c.account, amount, now);
+                int seq = store.bid(i, c.account, amount, now);
                 AuctionItem updated = store.item(i.id);
                 publish(updated);
                 broadcast(
                         "VALID|"
                                 + i.id
                                 + "|"
-                                + updated.bidCount
+                                + seq
                                 + "|"
-                                + AuctionStore.entry(now, c.account.label(), amount)
+                                + AuctionStore.entry(now, c.account.label(), amount, c.account.id(), false)
                                 + "|"
                                 + c.account.name());
                 if (updated.deadline > i.deadline)

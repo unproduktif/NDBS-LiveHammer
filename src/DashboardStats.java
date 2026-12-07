@@ -8,20 +8,20 @@ final class DashboardStats extends JPanel {
     private final JLabel[] values = new JLabel[4];
     private final boolean admin;
     DashboardStats(boolean admin) {
-        super(new BorderLayout(0,8));this.admin=admin;
-        JPanel intro=new JPanel(new BorderLayout());intro.setOpaque(false);
-        intro.add(AuctionWindow.label(admin?"Dashboard pelelang":"Dashboard penawar",22),BorderLayout.NORTH);
-        intro.add(LiveHammerStyle.muted(admin?"Kelola barang dan pantau pelelangan.":"Jelajahi barang, pantau penawaran, dan menangkan lelang."),BorderLayout.SOUTH);
-        add(intro,BorderLayout.NORTH);
-        JPanel cards=new JPanel(new GridLayout(1,4,8,0));cards.setOpaque(false);
-        String[] names=admin?new String[]{"Total barang","Lelang aktif","Peserta online","Barang terjual"}:new String[]{"Total barang","Lelang aktif","Lelang saya","Saya menangkan"};
+        super(new GridLayout(1,4,0,0));this.admin=admin;
+        setBackground(LiveHammerStyle.INK);
+        String[] names=admin?new String[]{"Total barang","Sedang dilelang","Peserta online","Barang terjual"}:new String[]{"Total barang","Sedang dilelang","Saya ikuti","Saya menangkan"};
         for(int i=0;i<4;i++){
-            JPanel card=LiveHammerStyle.surface(new BorderLayout(0,4),10);
-            JLabel caption=LiveHammerStyle.muted(names[i]);caption.setFont(caption.getFont().deriveFont(11f));
-            values[i]=AuctionWindow.label("0",24);values[i].setForeground(i==1?LiveHammerStyle.GREEN:LiveHammerStyle.INK);
-            card.add(caption,BorderLayout.NORTH);card.add(values[i],BorderLayout.CENTER);cards.add(card);
+            JPanel count = new JPanel(new FlowLayout(FlowLayout.LEADING, 7, 0));
+            count.setOpaque(false);
+            count.setBorder(BorderFactory.createMatteBorder(0,i==0?0:1,0,0,LiveHammerStyle.MUTED));
+            values[i]=AuctionWindow.label("0",18);
+            values[i].setForeground(LiveHammerStyle.BRASS);
+            JLabel caption = new JLabel(names[i]);
+            caption.setForeground(Color.WHITE);
+            count.add(values[i]);count.add(caption);add(count);
         }
-        add(cards);setBorder(BorderFactory.createEmptyBorder(10,12,4,12));
+        setBorder(BorderFactory.createEmptyBorder(7,12,7,12));
     }
     void update(Collection<ItemInfo> items, Set<String> mine,String username,int online){
         values[0].setText(""+items.size());values[1].setText(""+items.stream().filter(ItemInfo::isLive).count());

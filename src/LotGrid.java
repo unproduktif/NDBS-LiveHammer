@@ -54,7 +54,9 @@ final class LotGrid extends JList<String> {
         for (int index = getFirstVisibleIndex(); index >= 0 && index <= last; index++) {
             String id = ids.get(index);
             room.requestPhoto(id);
-            if (repaintAll || room.items.get(id).isLive()) repaint(getCellBounds(index, index));
+            ItemInfo item = room.items.get(id);
+            if (repaintAll || item.isLive() || item.scheduledAt > 0 && room.seconds(item) <= 10)
+                repaint(getCellBounds(index, index));
         }
     }
 
@@ -63,7 +65,7 @@ final class LotGrid extends JList<String> {
         super.paintComponent(graphics);
         if (ids.isEmpty()) {
             graphics.setColor(AuctionWindow.MUTED);
-            graphics.drawString("Belum ada barang pada filter ini.", 12, 30);
+            graphics.drawString(room.items.isEmpty() ? "Belum ada barang lelang." : "Tidak ada hasil untuk pilihan ini.", 12, 30);
         }
     }
 
@@ -99,30 +101,6 @@ final class LotGrid extends JList<String> {
         return ItemInfo.html(item.id + "   " + item.name + "   " + room.position(item), 225);
     }
 
-    private static final Icon CHECK =
-            new Icon() {
-                public int getIconWidth() {
-                    return 14;
-                }
-
-                public int getIconHeight() {
-                    return 14;
-                }
-
-                public void paintIcon(Component c, Graphics graphics, int x, int y) {
-                    Graphics2D g = (Graphics2D) graphics.create();
-                    ImageUtil.hints(g);
-                    g.translate(x, y);
-                    g.setColor(LiveHammerStyle.BLUE);
-                    g.fillOval(0, 0, 14, 14);
-                    g.setColor(Color.WHITE);
-                    g.setStroke(
-                            new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                    g.drawPolyline(new int[] {3, 6, 11}, new int[] {7, 10, 4}, 3);
-                    g.dispose();
-                }
-            };
-
     private final class Card extends JPanel implements ListCellRenderer<String> {
         private final JLabel number = tag(),
                 time = tag(),
@@ -132,7 +110,7 @@ final class LotGrid extends JList<String> {
                 position = tag();
         private final JPanel tile = new JPanel(new BorderLayout());
         private BufferedImage image;
-        private final Border selectedEdge = BorderFactory.createLineBorder(LiveHammerStyle.BLUE, 2);
+        private final Border selectedEdge = BorderFactory.createLineBorder(LiveHammerStyle.ACCENT, 2);
         private final Border plainEdge =
                 BorderFactory.createCompoundBorder(
                         BorderFactory.createLineBorder(LiveHammerStyle.LINE),
@@ -147,10 +125,12 @@ final class LotGrid extends JList<String> {
             JPanel header = new JPanel(new BorderLayout());
             header.setOpaque(false);
             header.setBorder(new EmptyBorder(8, 10, 6, 10));
-            number.setFont(number.getFont().deriveFont(Font.BOLD, 12f));
+            number.setFont(LiveHammerStyle.bold(12));
             time.setFont(number.getFont());
             header.add(number);
-            header.add(time, BorderLayout.EAST);
+            status.setOpaque(true);
+            status.setBorder(new EmptyBorder(2, 7, 2, 7));
+            header.add(status, BorderLayout.EAST);
             tile.add(header, BorderLayout.NORTH);
             tile.add(
                     new JComponent() {
@@ -166,12 +146,12 @@ final class LotGrid extends JList<String> {
             info.setLayout(new BoxLayout(info, BoxLayout.Y_AXIS));
             info.setOpaque(false);
             info.setBorder(new EmptyBorder(8, 10, 10, 10));
-            price.setFont(price.getFont().deriveFont(Font.BOLD, 18f));
-            price.setForeground(LiveHammerStyle.INK);
-            name.setFont(name.getFont().deriveFont(Font.BOLD,13f));
+            price.setFont(LiveHammerStyle.body(16));
+            price.setForeground(LiveHammerStyle.ACCENT);
+            name.setFont(LiveHammerStyle.bold(16));
             status.setFont(number.getFont());
             position.setFont(position.getFont().deriveFont(12f));
-            for (JLabel label : new JLabel[] {name, price, status, position}) {
+            for (JLabel label : new JLabel[] {name, price, time, position}) {
                 label.setAlignmentX(LEFT_ALIGNMENT);
                 info.add(label);
             }
@@ -193,21 +173,22 @@ final class LotGrid extends JList<String> {
                 boolean focused) {
             ItemInfo item = room.items.get(id);
             tile.setBorder(selected ? selectedEdge : plainEdge);
-            tile.setBackground(focused ? new Color(0xE8F0FB) : Color.WHITE);
-            number.setForeground(selected ? LiveHammerStyle.BLUE : AuctionWindow.MUTED);
+            tile.setBackground(Color.WHITE);
+            number.setForeground(selected ? LiveHammerStyle.ACCENT : AuctionWindow.MUTED);
             number.setText(id);
-            number.setIcon(selected ? CHECK : null);
+            number.setIcon(selected ? LiveHammerStyle.icon("check") : null);
             int seconds = room.seconds(item);
             time.setText(
                     item.isLive() && room.ready
-                            ? String.format("%02d:%02d", seconds / 60, seconds % 60)
-                            : "");
-            time.setForeground(seconds <= 10 ? LiveHammerStyle.RED : LiveHammerStyle.INK);
+                             ? String.format("Sisa %02d:%02d", seconds / 60, seconds % 60)
+                            : item.scheduledAt > 0 ? room.openingTime(item) : "");
+            time.setForeground(item.isLive() && seconds <= 10 ? LiveHammerStyle.RED : LiveHammerStyle.INK);
             image = room.imageFor(item);
             name.setText(item.name);
             price.setText(ItemInfo.rupiah(item.price));
             status.setText(ItemInfo.statusText(item.status));
             status.setForeground(item.isLive() ? LiveHammerStyle.GREEN : AuctionWindow.MUTED);
+            status.setBackground(LiveHammerStyle.statusTint(status.getText()));
             position.setText(room.position(item));
             getAccessibleContext()
                     .setAccessibleName(

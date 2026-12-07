@@ -8,13 +8,56 @@ final class PriceChart extends JPanel {
     private List<Point> points=List.of();
     PriceChart(){setBackground(Color.WHITE);setPreferredSize(new Dimension(280,200));setMinimumSize(new Dimension(160,110));}
     void setData(List<Point> data){points=List.copyOf(data);repaint();}
-    @Override protected void paintComponent(Graphics graphics){super.paintComponent(graphics);Graphics2D g=(Graphics2D)graphics.create();ImageUtil.hints(g);int w=getWidth(),h=getHeight();g.setFont(getFont().deriveFont(11f));
-        if(points.isEmpty()){g.setColor(LiveHammerStyle.MUTED);g.drawString("Belum ada data grafik.",10,24);g.dispose();return;}
-        long min=points.stream().mapToLong(Point::amount).min().orElse(0),max=points.stream().mapToLong(Point::amount).max().orElse(1);if(max==min){min=Math.max(0,min-1);max++;}
-        int left=Math.min(w/2,Math.max(48,g.getFontMetrics().stringWidth(ItemInfo.rupiah(max))+10)),right=w-12,top=12,bottom=h-32;if(right<=left||bottom<=top){g.dispose();return;}
-        for(int k=0;k<=4;k++){int y=bottom-(bottom-top)*k/4;long value=min+(max-min)*k/4;g.setColor(LiveHammerStyle.LINE);g.drawLine(left,y,right,y);g.setColor(LiveHammerStyle.MUTED);g.drawString(ItemInfo.rupiah(value),3,y+4);}
-        int a=points.get(0).seq(),b=points.get(points.size()-1).seq();int prevX=0,prevY=0;boolean first=true;g.setStroke(new BasicStroke(2));g.setColor(LiveHammerStyle.BLUE);
-        for(Point p:points){int x=a==b?(left+right)/2:left+(int)((right-left)*(p.seq()-a)/(double)(b-a));int y=bottom-(int)((bottom-top)*(p.amount()-min)/(double)(max-min));if(!first)g.drawLine(prevX,prevY,x,y);if(points.size()<45||first||p.seq()==b)g.fillOval(x-3,y-3,6,6);prevX=x;prevY=y;first=false;}
-        g.setColor(LiveHammerStyle.MUTED);g.drawString("Bid "+a,left,h-10);String end="Bid "+b;if(a!=b)g.drawString(end,right-g.getFontMetrics().stringWidth(end),h-10);g.dispose();
+    @Override protected void paintComponent(Graphics graphics) {
+        super.paintComponent(graphics);
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            ImageUtil.hints(g);
+            g.setFont(LiveHammerStyle.body(12));
+            g.setColor(LiveHammerStyle.MUTED);
+            if (points.isEmpty()) {
+                g.drawString("Belum ada data harga untuk barang ini.", 10, 24);
+                return;
+            }
+            long min = points.stream().mapToLong(Point::amount).min().orElseThrow();
+            long max = points.stream().mapToLong(Point::amount).max().orElseThrow();
+            if (min == max) { min = Math.max(0, min - 1); max++; }
+            int left = g.getFontMetrics().stringWidth(ItemInfo.rupiah(max)) + 14;
+            int right = getWidth() - 12, top = 14, bottom = getHeight() - 28;
+            if (right <= left || bottom <= top) return;
+            int ticks = (int)Math.min(4, max-min);
+            for (int k = 0; k <= ticks; k++) {
+                long value = min + (max-min)*k/ticks;
+                int y = bottom - (int)Math.round((bottom-top)*(double)(value-min)/(max-min));
+                String label = ItemInfo.rupiah(value);
+                g.setColor(LiveHammerStyle.LINE);
+                g.drawLine(left, y, right, y);
+                g.setColor(LiveHammerStyle.MUTED);
+                g.drawString(label, left-8-g.getFontMetrics().stringWidth(label), y+4);
+            }
+            int first = points.get(0).seq(), last = points.get(points.size()-1).seq();
+            java.awt.geom.Path2D line = new java.awt.geom.Path2D.Double();
+            int x = 0, y = 0;
+            g.setColor(LiveHammerStyle.ACCENT);
+            g.setStroke(new BasicStroke(2));
+            for (Point point : points) {
+                x = first == last ? (left+right)/2 :
+                        left + (int)Math.round((right-left)*(double)(point.seq()-first)/(last-first));
+                y = bottom - (int)Math.round((bottom-top)*(double)(point.amount()-min)/(max-min));
+                if (point.seq() == first) line.moveTo(x,y); else line.lineTo(x,y);
+                if (points.size() < 32) g.fillOval(x-2,y-2,4,4);
+            }
+            g.draw(line);
+            g.fillOval(x-4,y-4,8,8);
+            g.setColor(LiveHammerStyle.MUTED);
+            String start = first == 0 ? "Harga awal" : "Tawaran "+first;
+            g.drawString(start, left, getHeight()-8);
+            String end = "Tawaran "+last;
+            int endX = right-g.getFontMetrics().stringWidth(end);
+            if (last != first && endX > left + g.getFontMetrics().stringWidth(start) + 4)
+                g.drawString(end, endX, getHeight()-8);
+        } finally {
+            g.dispose();
+        }
     }
 }

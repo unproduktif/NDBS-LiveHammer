@@ -29,7 +29,7 @@ final class AuctionItem extends ItemInfo {
         deadline = r.getLong("deadline");
         bidCount = r.getInt("bid_count");
         version = r.getLong("version");
-        nextMin = bidCount == 0 ? startPrice : price + increment;
+        nextMin = price + increment;
         reserveState = reserve == 0 ? "NONE" : bidCount > 0 && price >= reserve ? "MET" : "NOT_MET";
     }
 
@@ -56,7 +56,7 @@ final class AuctionItem extends ItemInfo {
                 description,
                 "" + version,
                 leaderLabel,
-                ""+durationSeconds,""+scheduledAt,""+extendWindow,""+extendSeconds);
+                 ""+durationSeconds,""+scheduledAt,""+extendWindow,""+extendSeconds,""+now);
     }
 
     void checkBid(String bidder, long amount, long now) {
@@ -64,6 +64,8 @@ final class AuctionItem extends ItemInfo {
             throw new IllegalArgumentException("Lelang sudah ditutup.");
         if (leader.equals(bidder))
             throw new IllegalArgumentException("Anda sudah memimpin di barang ini.");
+        if (nextMin > MAX_MONEY)
+            throw new IllegalArgumentException("Kenaikan berikutnya melebihi batas nominal lelang.");
         if (amount < nextMin || amount > Math.min(MAX_MONEY, nextMin * 10))
             throw new IllegalArgumentException(
                     "Bid di luar rentang. Minimal "
