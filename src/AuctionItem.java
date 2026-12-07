@@ -29,6 +29,7 @@ final class AuctionItem extends ItemInfo {
         deadline = r.getLong("deadline");
         bidCount = r.getInt("bid_count");
         version = r.getLong("version");
+        round = r.getInt("round_no");
         nextMin = price + increment;
         reserveState = reserve == 0 ? "NONE" : bidCount > 0 && price >= reserve ? "MET" : "NOT_MET";
     }
@@ -56,7 +57,7 @@ final class AuctionItem extends ItemInfo {
                 description,
                 "" + version,
                 leaderLabel,
-                 ""+durationSeconds,""+scheduledAt,""+extendWindow,""+extendSeconds,""+now);
+                 ""+durationSeconds,""+scheduledAt,""+extendWindow,""+extendSeconds,""+now,""+round);
     }
 
     void checkBid(String bidder, long amount, long now) {

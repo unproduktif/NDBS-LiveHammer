@@ -268,8 +268,10 @@ public final class LiveHammerServer {
                 boolean block=p[2].equals("1");
                 List<String> revised = store.block(id, block);
                 if(block) for(Client other:new ArrayList<>(clients)) if(!other.admin&&other.account.id()==id){clients.remove(other);other.disconnect();}
-                for (String lot : revised) publish(store.item(lot));
-                if (!revised.isEmpty()) broadcast("BIDS_DISQUALIFIED|" + id);
+                for (String lot : revised) {
+                    publish(store.item(lot));
+                    broadcast("BIDS_DISQUALIFIED|" + id + "|" + lot);
+                }
                 online();c.send("USERS|"+store.users());c.send("OK|Status akun diperbarui.");
             }
             case "PING" -> c.send("PONG");
@@ -331,14 +333,26 @@ public final class LiveHammerServer {
                 store.start(store.item(p[1]), System.currentTimeMillis());
                 publish(store.item(p[1]));
             }
+            case "REOPEN_ITEM" -> {
+                c.requireAdmin();
+                AuctionItem i = store.item(p[1]);
+                store.reopen(i, Long.parseLong(p[2]), System.currentTimeMillis());
+                publish(store.item(i.id));
+                broadcast("LOG|[" + i.id + "] Putaran " + (i.round+1) + " dibuka dari harga awal.");
+            }
             case "CLOSE_ITEM" -> {
                 c.requireAdmin();
-                hammer(store.item(p[1]));
+                AuctionItem i = store.item(p[1]);
+                if ((p.length > 2 ? Integer.parseInt(p[2]) : 1) != i.round)
+                    throw new IllegalArgumentException("Putaran lelang sudah berubah.");
+                hammer(i);
             }
             case "BID" -> {
                 if (c.admin) throw new IllegalArgumentException("Pelelang tidak boleh menawar.");
                 AuctionItem i = store.item(p[1]);
                 long now = System.currentTimeMillis(), amount = ItemInfo.parseMoney(p[2]);
+                if ((p.length > 3 ? Integer.parseInt(p[3]) : 1) != i.round)
+                    throw new IllegalArgumentException("Putaran lelang sudah berubah. Periksa kembali tawaran.");
                 if (i.isLive() && i.deadline <= now) hammer(i);
                 int seq = store.bid(i, c.account, amount, now);
                 AuctionItem updated = store.item(i.id);
@@ -349,7 +363,7 @@ public final class LiveHammerServer {
                                 + "|"
                                 + seq
                                 + "|"
-                                + AuctionStore.entry(now, c.account.label(), amount, c.account.id(), false)
+                                + AuctionStore.entry(now, c.account.label(), amount, c.account.id(), false, i.round)
                                 + "|"
                                 + c.account.name());
                 if (updated.deadline > i.deadline)

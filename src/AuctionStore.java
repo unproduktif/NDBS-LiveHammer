@@ -54,6 +54,8 @@ final class AuctionStore implements AutoCloseable {
         addColumn("auction_items", "extend_window", "INTEGER NOT NULL DEFAULT 10");
         addColumn("auction_items", "extend_seconds", "INTEGER NOT NULL DEFAULT 10");
         addColumn("users", "blocked", "INTEGER NOT NULL DEFAULT 0");
+        addColumn("auction_items", "round_no", "INTEGER NOT NULL DEFAULT 1");
+        addColumn("bids", "round_no", "INTEGER NOT NULL DEFAULT 1");
         // Tambah satu kolom; ID, salt, hash dan relasi bid milik akun lama tetap sama.
         if (scalar("SELECT name FROM pragma_table_info('users') WHERE name='display_name'")
                 .isEmpty()) {
@@ -260,6 +262,15 @@ final class AuctionStore implements AutoCloseable {
                 i.id);
     }
 
+    void reopen(AuctionItem i, long version, long now) throws SQLException {
+        if (!i.canReopen() || i.version != version)
+            throw new IllegalArgumentException("Barang sudah berubah atau tidak dapat dilelang ulang.");
+        update("""
+                UPDATE auction_items SET round_no=round_no+1,status='LIVE',price=start_price,
+                    leader_id=NULL,bid_count=0,scheduled_at=0,deadline=?,version=version+1 WHERE id=?
+                """, now + i.duration * 1000L, i.id);
+    }
+
     void closeItem(AuctionItem i) throws SQLException {
         if (!i.isLive()) throw new IllegalArgumentException("Barang tidak LIVE.");
         String result = i.bidCount > 0 && i.price >= i.reserve ? "SOLD" : "UNSOLD";
@@ -269,9 +280,9 @@ final class AuctionStore implements AutoCloseable {
                 i.id);
     }
 
-    static String entry(long stamp, String label, long amount, long user, boolean disqualified) {
+    static String entry(long stamp, String label, long amount, long user, boolean disqualified, int round) {
         return CLOCK.format(Instant.ofEpochMilli(stamp)) + "~" + label + "~" + amount
-                + "~" + user + "~" + (disqualified ? "1" : "0");
+                + "~" + user + "~" + (disqualified ? "1" : "0") + "~" + round;
     }
 
     int bid(AuctionItem i, Account a, long amount, long now) throws SQLException {
@@ -283,12 +294,12 @@ final class AuctionStore implements AutoCloseable {
                     int seq = Integer.parseInt(scalar(
                             "SELECT coalesce(max(seq),0)+1 FROM bids WHERE item_id=?", i.id));
                     update(
-                            "INSERT INTO bids(item_id,seq,user_id,amount,stamp) VALUES(?,?,?,?,?)",
+                            "INSERT INTO bids(item_id,seq,user_id,amount,stamp,round_no) VALUES(?,?,?,?,?,?)",
                             i.id,
                             seq,
                             a.id(),
                             amount,
-                            now);
+                             now, i.round);
                     update(
                             "UPDATE auction_items SET"
                                 + " price=?,leader_id=?,bid_count=bid_count+1,deadline=?,version=version+1"
@@ -306,7 +317,7 @@ final class AuctionStore implements AutoCloseable {
         int first = 0;
         try (PreparedStatement p =
                         prepare(
-                                "SELECT seq,stamp,name,display_name,amount,user_id,disqualified FROM bids JOIN users ON"
+                                "SELECT seq,stamp,name,display_name,amount,user_id,disqualified,round_no FROM bids JOIN users ON"
                                     + " users.id=bids.user_id WHERE item_id=? AND seq<? ORDER BY"
                                     + " seq DESC LIMIT 50",
                                 id,
@@ -318,7 +329,7 @@ final class AuctionStore implements AutoCloseable {
                         entry(
                                 r.getLong("stamp"),
                                 ItemInfo.person(r.getString("name"), r.getString("display_name")),
-                                r.getLong("amount"), r.getLong("user_id"), r.getBoolean("disqualified")));
+                                r.getLong("amount"), r.getLong("user_id"), r.getBoolean("disqualified"), r.getInt("round_no")));
             }
         }
         return first + "|" + String.join("#", lines);
@@ -331,7 +342,7 @@ final class AuctionStore implements AutoCloseable {
     String mine(long user) throws SQLException {
         return scalar(
                 "SELECT coalesce(group_concat(item_id,','),'') FROM (SELECT DISTINCT item_id FROM"
-                        + " bids WHERE user_id=? AND disqualified=0)",
+                        + " bids b JOIN auction_items a ON a.id=b.item_id AND a.round_no=b.round_no WHERE user_id=? AND disqualified=0)",
                 user);
     }
 
@@ -391,20 +402,23 @@ final class AuctionStore implements AutoCloseable {
             while (r.next()) lots.add(r.getString(1));
         }
         update("UPDATE bids SET disqualified=1 WHERE user_id=? AND disqualified=0", user);
+        update("""
+                UPDATE auction_items SET status='RELIST_PENDING',leader_id=NULL,price=start_price,
+                       bid_count=0,version=version+1 WHERE status='SOLD' AND leader_id=?
+                """, user);
         for (String lot : lots) {
             update("""
-                    WITH valid AS (SELECT user_id,amount,seq FROM bids WHERE item_id=? AND disqualified=0),
+                    WITH valid AS (SELECT user_id,amount,seq FROM bids b JOIN auction_items a
+                                     ON a.id=b.item_id AND a.round_no=b.round_no WHERE item_id=? AND disqualified=0),
                          best AS (SELECT user_id,amount FROM valid ORDER BY amount DESC,seq DESC LIMIT 1)
                     UPDATE auction_items
                        SET leader_id=(SELECT user_id FROM best),
                            price=coalesce((SELECT amount FROM best),start_price),
                            bid_count=(SELECT count(*) FROM valid),
-                           status=CASE WHEN status NOT IN ('SOLD','UNSOLD') THEN status
-                                       WHEN (SELECT amount FROM best)>=reserve THEN 'SOLD'
-                                       ELSE 'UNSOLD' END,
                            version=version+1
-                     WHERE id=?
-                    """, lot, lot);
+                     WHERE id=? AND status<>'RELIST_PENDING' AND EXISTS
+                        (SELECT 1 FROM bids WHERE item_id=auction_items.id AND round_no=auction_items.round_no AND user_id=?)
+                     """, lot, lot, user);
         }
         return lots;
     }
@@ -419,9 +433,10 @@ final class AuctionStore implements AutoCloseable {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss").withZone(ZoneId.systemDefault());
     String personal(long user) throws SQLException {
         StringJoiner rows=new StringJoiner("#");
-        try(PreparedStatement p=prepare("SELECT a.id,a.name,b.amount,b.stamp,a.status,a.leader_id,b.disqualified FROM bids b JOIN auction_items a ON a.id=b.item_id WHERE b.user_id=? ORDER BY b.stamp DESC,b.seq DESC LIMIT 500",user);ResultSet r=p.executeQuery()){
+        try(PreparedStatement p=prepare("SELECT a.id,a.name,b.amount,b.stamp,a.status,a.leader_id,b.disqualified,b.round_no,a.round_no FROM bids b JOIN auction_items a ON a.id=b.item_id WHERE b.user_id=? ORDER BY b.stamp DESC,b.seq DESC LIMIT 500",user);ResultSet r=p.executeQuery()){
             while(r.next()){
                 String status=r.getString(5);boolean lead=r.getLong(6)==user;
+                if (r.getInt(8) != r.getInt(9)) { status="Putaran selesai"; lead=false; }
                 String result = "Tidak memimpin";
                 if (r.getBoolean("disqualified")) result = "Didiskualifikasi";
                 else if (lead) result = switch (status) {
@@ -429,7 +444,7 @@ final class AuctionStore implements AutoCloseable {
                     case "LIVE" -> "Memimpin";
                     default -> "Tidak terjual";
                 };
-                rows.add(String.join("~",r.getString(1),r.getString(2),DATE.format(Instant.ofEpochMilli(r.getLong(4))),""+r.getLong(3),status,result));
+                rows.add(String.join("~",r.getString(1),r.getString(2),DATE.format(Instant.ofEpochMilli(r.getLong(4))),""+r.getLong(3),status,result,""+r.getInt(8)));
             }
         }
         return rows.toString();
@@ -443,7 +458,7 @@ final class AuctionStore implements AutoCloseable {
     }
     String prices(String id) throws SQLException {
         AuctionItem i=item(id);Deque<String> rows=new ArrayDeque<>();
-        try(PreparedStatement p=prepare("SELECT seq,stamp,amount FROM bids WHERE item_id=? AND disqualified=0 ORDER BY seq DESC LIMIT 500",id);ResultSet r=p.executeQuery()){
+        try(PreparedStatement p=prepare("SELECT seq,stamp,amount FROM bids WHERE item_id=? AND round_no=? AND disqualified=0 ORDER BY seq DESC LIMIT 500",id,i.round);ResultSet r=p.executeQuery()){
             while(r.next()) rows.addFirst(r.getInt(1)+"~"+DATE.format(Instant.ofEpochMilli(r.getLong(2)))+"~"+r.getLong(3));
         }
         if(i.bidCount<=500) rows.addFirst("0~Harga awal~"+i.startPrice);

@@ -27,6 +27,11 @@ public class ItemInfo {
     public long price, startPrice, increment, nextMin, version;
     public int remaining, bidCount, durationSeconds=45, extendWindow=10, extendSeconds=10;
     public long scheduledAt, reservePrice, serverTime;
+    public int round = 1;
+
+    boolean canReopen() {
+        return "UNSOLD".equals(status) || "RELIST_PENDING".equals(status);
+    }
 
     public static ItemInfo parse(String s) {
         String[] f = s.split(";", -1);
@@ -49,6 +54,7 @@ public class ItemInfo {
         i.leaderLabel = f.length > 15 ? f[15] : i.leader;
         if(f.length>19){i.durationSeconds=Integer.parseInt(f[16]);i.scheduledAt=Long.parseLong(f[17]);i.extendWindow=Integer.parseInt(f[18]);i.extendSeconds=Integer.parseInt(f[19]);}
         if (f.length > 20) i.serverTime = Long.parseLong(f[20]);
+        if (f.length > 21) i.round = Integer.parseInt(f[21]);
         return i;
     }
 
@@ -75,7 +81,7 @@ public class ItemInfo {
             if (f.length >= 3) {
                 String status = f.length > 4 && f[4].equals("1") ? "Didiskualifikasi" : "Sah";
                 list.add(new String[] {f[0], f[1], rupiah(Long.parseLong(f[2])), status,
-                        f.length > 3 ? f[3] : ""});
+                        f.length > 5 ? f[5] : "1", f.length > 3 ? f[3] : ""});
             }
         }
         return list;
@@ -98,6 +104,7 @@ public class ItemInfo {
             case "UPCOMING" -> "Belum dibuka";
             case "SOLD" -> "Terjual";
             case "UNSOLD" -> "Tidak terjual";
+            case "RELIST_PENDING" -> "Menunggu lelang ulang";
             default -> status;
         };
     }

@@ -41,7 +41,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
             timer = label("—", 15);
     private final JLabel nextMinimum = new JLabel();
     private static final AuctionTable.Column[] HISTORY_COLUMNS = {
-        AuctionTable.Column.TIME, AuctionTable.Column.BIDDER, AuctionTable.Column.AMOUNT, AuctionTable.Column.VALIDITY
+        AuctionTable.Column.TIME, AuctionTable.Column.BIDDER, AuctionTable.Column.AMOUNT, AuctionTable.Column.VALIDITY, AuctionTable.Column.ROUND
     };
     private final AuctionTable history = new AuctionTable(HISTORY_COLUMNS);
     private JButton activityToggle;
@@ -75,9 +75,9 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
         filter =
                 new JComboBox<>(
                         admin
-                                ? new String[] {"Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD"}
+                                ? new String[] {"Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD", "RELIST_PENDING"}
                                 : new String[] {
-                                    "Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD", "Lelang Saya", "Wishlist", "Saya Menang"
+                                    "Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD", "RELIST_PENDING", "Lelang Saya", "Wishlist", "Saya Menang"
                                 });
         directLogin = pass != null;
         entry = new EntryPanel(admin, this::connect, this::endConnection);
@@ -570,6 +570,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
     }
 
     void selectionChanged(String old, String next) {}
+    void roundChanged(String id) {}
 
     abstract void refreshActions();
 
@@ -596,7 +597,8 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                         : ItemInfo.html(
                                 i.id
                                         + "  •  "
-                                        + i.category
+                                         + i.category
+                                         + "  •  Putaran " + i.round
                                         + "  •  "
                                         + i.condition
                                         + "  •  Awal "
@@ -605,7 +607,8 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                                         + ItemInfo.rupiah(i.increment),
                                 detailWidth));
         description.setText(i == null ? " " : ItemInfo.html(i.description+(i.scheduledAt>0?" • Jadwal: "+AuctionExtras.date(i.scheduledAt):"")+(i.status.equals("UPCOMING")?" • Durasi "+i.durationSeconds+" dtk":""), detailWidth));
-        notice.setText(i == null ? " " : !admin && mine.contains(i.id) ? position(i)
+        notice.setText(i == null ? " " : "RELIST_PENDING".equals(i.status) ? "Menunggu pelelang membuka putaran baru"
+                : !admin && mine.contains(i.id) ? position(i)
                 : i.isLive() ? (admin ? "Lelang sedang menerima tawaran" : "Pilih tawaran cepat atau isi nominal sendiri")
                 : i.scheduledAt > 0 ? "Akan dibuka sesuai jadwal"
                 : "UPCOMING".equals(i.status) ? (admin ? "Barang siap dibuka untuk penawaran" : "Menunggu pelelang membuka lelang")
@@ -761,9 +764,11 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
             case "PHOTO_CHANGED" -> {photos.remove(p[1]);requestedPhotos.remove(p[1]);grid.repaintLot(p[1]);if(p[1].equals(selected)){requestPhoto(p[1]);refreshDetail();}}
             case "PROFILE_UPDATED" -> {identity=p[1];updateSummary();if(extras!=null)extras.message(p);}
             case "BIDDER_LABEL", "BIDS_DISQUALIFIED" -> {
-                for (List<String[]> page : histories.values()) {
+                var pages = "BIDS_DISQUALIFIED".equals(p[0]) && p.length > 2
+                        ? List.of(histories.getOrDefault(p[2], List.of())) : histories.values();
+                for (List<String[]> page : pages) {
                     for (String[] bid : page) {
-                        if (!bid[4].equals(p[1])) continue;
+                        if (!bid[5].equals(p[1])) continue;
                         if ("BIDDER_LABEL".equals(p[0])) bid[1] = p[2];
                         else bid[3] = "Didiskualifikasi";
                     }
@@ -800,16 +805,22 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                 ItemInfo i = ItemInfo.parse(p[1]);
                 ItemInfo prev = items.get(i.id);
                 if (prev != null && prev.version >= i.version) return;
+                boolean newRound = prev != null && prev.round != i.round;
+                if (newRound) {
+                    mine.remove(i.id);
+                    endingNotified.remove(i.id);
+                    roundChanged(i.id);
+                }
                 if (prev != null
+                         && !newRound
                         && i.isLive()
                         && prev.leader.equals(username)
                         && !i.leader.equals(username))
                     notifyUser("[" + i.id + "] Penawaran Anda dilampaui oleh " + i.leaderLabel + ".");
                 if(prev!=null&&!admin&&mine.contains(i.id)&&prev.isLive()&&!i.isLive())notifyUser("["+i.id+"] "+(i.status.equals("SOLD")&&username.equals(i.leader)?"Anda memenangkan "+i.name+" seharga "+ItemInfo.rupiah(i.price):"Lelang "+i.name+" berakhir; Anda tidak menang."));
-                if (prev != null && "SOLD".equals(prev.status)
-                        && (!prev.status.equals(i.status) || !prev.leader.equals(i.leader))) {
-                    notifyUser("[" + i.id + "] Hasil dikoreksi setelah diskualifikasi: "
-                            + ("SOLD".equals(i.status) ? "pemenang " + i.leaderLabel : "tidak terjual") + ".");
+                if (prev != null && "SOLD".equals(prev.status) && "RELIST_PENDING".equals(i.status)
+                        && (admin || mine.contains(i.id) || favorites.contains(i.id))) {
+                    notifyUser("[" + i.id + "] Kemenangan dibatalkan. Menunggu lelang ulang.");
                 }
                 if (prev != null && !prev.category.equals(i.category)) {
                     photos.remove(i.id);
@@ -817,7 +828,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                     if (i.id.equals(selected)) requestPhoto(i.id);
                 }
                 accept(i);
-                if (prev == null || sort.getSelectedIndex()!=0 || matchesFilter(prev) != matchesFilter(i)||!prev.name.equals(i.name)) refreshCatalog();
+                if (newRound || prev == null || sort.getSelectedIndex()!=0 || matchesFilter(prev) != matchesFilter(i)||!prev.name.equals(i.name)) refreshCatalog();
                 else {
                     grid.repaintLot(i.id);
                     if (!prev.status.equals(i.status) || !prev.leader.equals(i.leader)) updateSummary();

@@ -20,7 +20,7 @@ final class AuctionTable extends JTable {
         AMOUNT("Nominal", "Rp 999.999.999.999", true), COUNT("Tawaran sah", "999", true),
         SEQUENCE("Urutan", "999", true), STATUS("Status", "Belum dibuka"),
         VALIDITY("Status tawaran", "Didiskualifikasi"), RESULT("Posisi peserta", "Tidak memimpin"),
-        WINNER("Pemenang", "Nama (username)");
+         WINNER("Pemenang", "Nama (username)"), ROUND("Putaran", "999", true);
 
         final String title, sample;
         final boolean numeric;

@@ -61,7 +61,7 @@ public final class BidderAuctionGUI extends AuctionWindow {
                     + " dan " + ItemInfo.rupiah(maximum) + ".", "Periksa tawaran", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        if(JOptionPane.showConfirmDialog(this,"Tawar "+ItemInfo.rupiah(value)+" untuk "+i.name+"?","Konfirmasi penawaran",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION && ready)send("BID|" + i.id + "|" + value);
+        if(JOptionPane.showConfirmDialog(this,"Tawar "+ItemInfo.rupiah(value)+" untuk "+i.name+"?","Konfirmasi penawaran",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION && ready)send("BID|" + i.id + "|" + value + "|" + i.round);
     }
 
     void selectionChanged(String old, String next) {
@@ -98,6 +98,11 @@ public final class BidderAuctionGUI extends AuctionWindow {
         fitQuickAmounts();
         submit.setEnabled(can);
         amount.setEnabled(can);
+    }
+
+    @Override void roundChanged(String id) {
+        drafts.remove(id);
+        if (id.equals(selected)) amount.setText("");
     }
 
     private void fitQuickAmounts() {

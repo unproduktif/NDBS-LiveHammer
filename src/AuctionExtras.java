@@ -243,7 +243,7 @@ final class AuctionExtras extends JPanel implements Scrollable {
         String id = String.valueOf(table.getValueAt(row, 0));
         String prompt = value
                 ? "Blokir " + name + "? Semua bid lamanya akan didiskualifikasi. Harga dan pemenang,\n"
-                        + "termasuk hasil lelang yang sudah selesai, akan dihitung ulang."
+                        + "untuk lelang aktif dihitung ulang. Barang yang ia menangkan menunggu lelang ulang."
                 : "Aktifkan " + name + "? Peserta dapat menawar lagi. Bid yang gugur tetap tidak sah.";
         if (JOptionPane.showConfirmDialog(window, prompt, "Manajemen akun",
                 JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION)
@@ -260,9 +260,13 @@ final class AuctionExtras extends JPanel implements Scrollable {
             case "USERS"->{if(mode.equals("users")) showParticipants(parse(p[1]));}
             case "MY_HISTORY"->{if(mode.equals("history")){
                 var rows=parse(p[1]);
-                for(String[] r:rows){r[3]=ItemInfo.rupiah(Long.parseLong(r[3]));r[4]=ItemInfo.statusText(r[4]);}
+                for(int n=0;n<rows.size();n++){
+                    String[] r=rows.get(n);
+                    if(r.length==6){r=Arrays.copyOf(r,7);r[6]="1";rows.set(n,r);}
+                    r[3]=ItemInfo.rupiah(Long.parseLong(r[3]));r[4]=ItemInfo.statusText(r[4]);
+                }
                 table.setRows(rows, AuctionTable.Column.LOT, AuctionTable.Column.NAME, AuctionTable.Column.TIME,
-                        AuctionTable.Column.AMOUNT, AuctionTable.Column.STATUS, AuctionTable.Column.RESULT);
+                        AuctionTable.Column.AMOUNT, AuctionTable.Column.STATUS, AuctionTable.Column.RESULT, AuctionTable.Column.ROUND);
                 status.setText(rows.size()+" penawaran terbaru");
             }}
             case "PRICE_CHART"->{if(mode.equals("chart")&&chartId.equals(p[1])){

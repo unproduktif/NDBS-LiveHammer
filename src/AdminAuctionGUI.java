@@ -170,7 +170,12 @@ public final class AdminAuctionGUI extends AuctionWindow {
 
     private void startItem() {
         ItemInfo i = current();
-        if (i != null) send("START_ITEM|" + i.id);
+        if (i == null) return;
+        if (!i.canReopen()) send("START_ITEM|" + i.id);
+        else if (JOptionPane.showConfirmDialog(this, "Buka putaran baru untuk " + i.name + " dari "
+                + ItemInfo.rupiah(i.startPrice) + " selama " + i.durationSeconds + " detik?",
+                "Buka lelang kembali", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION)
+            send("REOPEN_ITEM|" + i.id + "|" + i.version);
     }
 
     private void hammer() {
@@ -181,7 +186,7 @@ public final class AdminAuctionGUI extends AuctionWindow {
                         "Tutup " + i.id + " — " + i.name + "?",
                         "Tutup lelang",
                         JOptionPane.YES_NO_OPTION)
-                == JOptionPane.YES_OPTION) send("CLOSE_ITEM|" + i.id);
+                == JOptionPane.YES_OPTION) send("CLOSE_ITEM|" + i.id + "|" + i.round);
     }
 
     private void submit() {
@@ -239,7 +244,8 @@ public final class AdminAuctionGUI extends AuctionWindow {
 
     void refreshActions() {
         ItemInfo i = current();
-        start.setEnabled(ready && i != null && "UPCOMING".equals(i.status));
+        start.setText(i != null && i.canReopen() ? "Buka lelang kembali" : "Buka lelang");
+        start.setEnabled(ready && i != null && ("UPCOMING".equals(i.status) || i.canReopen()));
         close.setEnabled(ready && i != null && i.isLive() && seconds(i) > 0);
         add.setEnabled(ready && !submitting && !uploading);
         choosePhoto.setEnabled(!submitting && !uploading);
