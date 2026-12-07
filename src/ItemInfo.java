@@ -30,7 +30,7 @@ public class ItemInfo {
     public int round = 1;
 
     boolean canReopen() {
-        return "UNSOLD".equals(status) || "RELIST_PENDING".equals(status);
+        return "UNSOLD".equals(status);
     }
 
     public static ItemInfo parse(String s) {
@@ -104,7 +104,6 @@ public class ItemInfo {
             case "UPCOMING" -> "Belum dibuka";
             case "SOLD" -> "Terjual";
             case "UNSOLD" -> "Tidak terjual";
-            case "RELIST_PENDING" -> "Menunggu lelang ulang";
             default -> status;
         };
     }

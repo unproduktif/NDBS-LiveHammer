@@ -242,8 +242,9 @@ final class AuctionExtras extends JPanel implements Scrollable {
         String name = String.valueOf(table.getValueAt(row, 1));
         String id = String.valueOf(table.getValueAt(row, 0));
         String prompt = value
-                ? "Blokir " + name + "? Semua bid lamanya akan didiskualifikasi. Harga dan pemenang,\n"
-                        + "untuk lelang aktif dihitung ulang. Barang yang ia menangkan menunggu lelang ulang."
+                ? "Blokir " + name + "? Semua bid lamanya akan didiskualifikasi.\n"
+                        + "Barang yang ia menangkan beralih ke penawar sah berikutnya pada putaran yang sama.\n"
+                        + "Jika tidak ada tawaran yang memenuhi harga cadangan, barang menjadi tidak terjual."
                 : "Aktifkan " + name + "? Peserta dapat menawar lagi. Bid yang gugur tetap tidak sah.";
         if (JOptionPane.showConfirmDialog(window, prompt, "Manajemen akun",
                 JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION)

@@ -78,6 +78,14 @@ final class AuctionStore implements AutoCloseable {
                 for (long user : blocked) disqualifyBids(user);
             });
         }
+        transaction(() -> {
+            List<String> pending = new ArrayList<>();
+            try (PreparedStatement p = prepare("SELECT id FROM auction_items WHERE status='RELIST_PENDING'");
+                    ResultSet r = p.executeQuery()) {
+                while (r.next()) pending.add(r.getString(1));
+            }
+            for (String lot : pending) recalculateRound(lot);
+        });
     }
 
     private void addColumn(String table, String col, String type) throws SQLException {
@@ -396,18 +404,26 @@ final class AuctionStore implements AutoCloseable {
     /** Dipanggil di dalam transaksi pemblokiran atau migrasi database lama. */
     private List<String> disqualifyBids(long user) throws SQLException {
         List<String> lots = new ArrayList<>();
+        List<String> affectedRounds = new ArrayList<>();
         try (PreparedStatement p = prepare(
-                "SELECT DISTINCT item_id FROM bids WHERE user_id=? AND disqualified=0", user);
+                """
+                SELECT b.item_id,max(b.round_no=a.round_no) FROM bids b JOIN auction_items a ON a.id=b.item_id
+                 WHERE b.user_id=? AND b.disqualified=0 GROUP BY b.item_id
+                """, user);
                 ResultSet r = p.executeQuery()) {
-            while (r.next()) lots.add(r.getString(1));
+            while (r.next()) {
+                String lot = r.getString(1);
+                lots.add(lot);
+                if (r.getBoolean(2)) affectedRounds.add(lot);
+            }
         }
         update("UPDATE bids SET disqualified=1 WHERE user_id=? AND disqualified=0", user);
+        for (String lot : affectedRounds) recalculateRound(lot);
+        return lots;
+    }
+
+    private void recalculateRound(String lot) throws SQLException {
         update("""
-                UPDATE auction_items SET status='RELIST_PENDING',leader_id=NULL,price=start_price,
-                       bid_count=0,version=version+1 WHERE status='SOLD' AND leader_id=?
-                """, user);
-        for (String lot : lots) {
-            update("""
                     WITH valid AS (SELECT user_id,amount,seq FROM bids b JOIN auction_items a
                                      ON a.id=b.item_id AND a.round_no=b.round_no WHERE item_id=? AND disqualified=0),
                          best AS (SELECT user_id,amount FROM valid ORDER BY amount DESC,seq DESC LIMIT 1)
@@ -415,12 +431,12 @@ final class AuctionStore implements AutoCloseable {
                        SET leader_id=(SELECT user_id FROM best),
                            price=coalesce((SELECT amount FROM best),start_price),
                            bid_count=(SELECT count(*) FROM valid),
+                           status=CASE WHEN status IN ('SOLD','RELIST_PENDING')
+                                       THEN CASE WHEN (SELECT amount FROM best)>=reserve THEN 'SOLD' ELSE 'UNSOLD' END
+                                       ELSE status END,
                            version=version+1
-                     WHERE id=? AND status<>'RELIST_PENDING' AND EXISTS
-                        (SELECT 1 FROM bids WHERE item_id=auction_items.id AND round_no=auction_items.round_no AND user_id=?)
-                     """, lot, lot, user);
-        }
-        return lots;
+                     WHERE id=?
+                     """, lot, lot);
     }
     String favorites(long id) throws SQLException {
         return scalar("SELECT coalesce(group_concat(item_id,','),'') FROM wishlist WHERE user_id=?",id);

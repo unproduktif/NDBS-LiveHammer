@@ -75,9 +75,9 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
         filter =
                 new JComboBox<>(
                         admin
-                                ? new String[] {"Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD", "RELIST_PENDING"}
+                                ? new String[] {"Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD"}
                                 : new String[] {
-                                    "Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD", "RELIST_PENDING", "Lelang Saya", "Wishlist", "Saya Menang"
+                                    "Semua", "LIVE", "UPCOMING", "SOLD", "UNSOLD", "Lelang Saya", "Wishlist", "Saya Menang"
                                 });
         directLogin = pass != null;
         entry = new EntryPanel(admin, this::connect, this::endConnection);
@@ -607,8 +607,7 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                                         + ItemInfo.rupiah(i.increment),
                                 detailWidth));
         description.setText(i == null ? " " : ItemInfo.html(i.description+(i.scheduledAt>0?" • Jadwal: "+AuctionExtras.date(i.scheduledAt):"")+(i.status.equals("UPCOMING")?" • Durasi "+i.durationSeconds+" dtk":""), detailWidth));
-        notice.setText(i == null ? " " : "RELIST_PENDING".equals(i.status) ? "Menunggu pelelang membuka putaran baru"
-                : !admin && mine.contains(i.id) ? position(i)
+        notice.setText(i == null ? " " : !admin && mine.contains(i.id) ? position(i)
                 : i.isLive() ? (admin ? "Lelang sedang menerima tawaran" : "Pilih tawaran cepat atau isi nominal sendiri")
                 : i.scheduledAt > 0 ? "Akan dibuka sesuai jadwal"
                 : "UPCOMING".equals(i.status) ? (admin ? "Barang siap dibuka untuk penawaran" : "Menunggu pelelang membuka lelang")
@@ -818,9 +817,12 @@ abstract class AuctionWindow extends JFrame implements AuctionConnection.Listene
                         && !i.leader.equals(username))
                     notifyUser("[" + i.id + "] Penawaran Anda dilampaui oleh " + i.leaderLabel + ".");
                 if(prev!=null&&!admin&&mine.contains(i.id)&&prev.isLive()&&!i.isLive())notifyUser("["+i.id+"] "+(i.status.equals("SOLD")&&username.equals(i.leader)?"Anda memenangkan "+i.name+" seharga "+ItemInfo.rupiah(i.price):"Lelang "+i.name+" berakhir; Anda tidak menang."));
-                if (prev != null && "SOLD".equals(prev.status) && "RELIST_PENDING".equals(i.status)
+                if (prev != null && "SOLD".equals(prev.status) && (!prev.leader.equals(i.leader) || !prev.status.equals(i.status))
                         && (admin || mine.contains(i.id) || favorites.contains(i.id))) {
-                    notifyUser("[" + i.id + "] Kemenangan dibatalkan. Menunggu lelang ulang.");
+                    String result = "SOLD".equals(i.status)
+                            ? "Pemenang pengganti: " + i.leaderLabel + " dengan " + ItemInfo.rupiah(i.price)
+                            : "Tidak terjual; tidak ada tawaran pengganti yang memenuhi syarat";
+                    notifyUser("[" + i.id + "] " + result + ".");
                 }
                 if (prev != null && !prev.category.equals(i.category)) {
                     photos.remove(i.id);
